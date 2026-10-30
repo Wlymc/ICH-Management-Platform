@@ -179,6 +179,32 @@ export async function testConnection() {
 const LEVEL_NAMES = ['国家级', '省级', '市级', '县级'];
 const BATCH_NAMES = ['第一批', '第二批', '第三批', '第四批', '第五批'];
 const STATUS_WORDS = { 草稿: 'draft', 待审核: 'pending', 已发布: 'published', 已退回: 'rejected', 已下架: 'archived' };
+const QUERY_FILLER_WORDS = [
+  '请问', '帮我', '我想', '想知道', '告诉我', '介绍一下', '解释一下', '讲解一下',
+  '有哪些', '有什么', '列出', '查找', '搜索', '查询', '推荐', '看看',
+  '关于', '有关', '相关的', '相关', '非遗', '项目', '类项目', '名录',
+  '传承人', '传人', '传承基地', '保护单位', '基地',
+  '一个', '一些', '全部', '所有', '一下',
+];
+
+function extractQueryKeyword(raw, removals) {
+  let text = String(raw || '');
+  const tokens = [
+    ...QUERY_FILLER_WORDS,
+    ...removals.filter(Boolean),
+  ].sort((a, b) => String(b).length - String(a).length);
+
+  for (const token of tokens) {
+    if (token) text = text.replaceAll(String(token), ' ');
+  }
+
+  return text
+    .replace(/[，,。.!！?？、；;：:（）()【】[\]“”"'《》\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[的地得]\s*|\s*[的地得]$/g, '')
+    .trim();
+}
 
 function detectTarget(raw) {
   if (/传承人|传人|传承者|师傅|艺人/.test(raw)) return 'inheritor';
@@ -233,6 +259,22 @@ export function parseQuery(input) {
     labels.push(`状态：${statusWord}`);
   }
 
+  // 普通关键词：例如“关于青瓷的非遗有哪些”应保留“青瓷”，
+  // 而不是因为没有类别/地区等结构化条件就退化为全部内容。
+  const keyword = extractQueryKeyword(raw, [
+    category?.name,
+    ...(category ? categoryAliases(category.name) : []),
+    level?.name,
+    provinceName,
+    provinceName?.replace(/(壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区|省|市)$/g, ''),
+    batch,
+    statusWord,
+  ]);
+  if (keyword) {
+    filters.keyword = keyword;
+    labels.push(`关键词：${keyword}`);
+  }
+
   // 从业年限（出生年月缺失时的替代口径）
   const careerMatch = raw.match(/(?:从业|从艺|学艺|传承)\s*(?:超过|大于|不少于|满|达|已有)?\s*(\d+)\s*年/);
   if (careerMatch) {
@@ -269,14 +311,26 @@ function buildWhere(target, filters) {
   const table = target === 'inheritor' ? 'inheritor' : target === 'organization' ? 'organization' : 'project';
   const where = [`t.status = 'published'`];
   const params = [];
+  const regionIds = filters.region_id
+    ? all(
+        `WITH RECURSIVE region_tree(id) AS (
+           SELECT id FROM region WHERE id = ?
+           UNION ALL
+           SELECT r.id FROM region r
+           JOIN region_tree parent ON r.parent_id = parent.id
+         )
+         SELECT id FROM region_tree`,
+        [filters.region_id],
+      ).map((row) => Number(row.id))
+    : [];
   if (target === 'inheritor') {
     if (filters.level_id) {
       where.push('t.level_id = ?');
       params.push(filters.level_id);
     }
-    if (filters.region_id) {
-      where.push('t.region_id = ?');
-      params.push(filters.region_id);
+    if (regionIds.length) {
+      where.push(`t.region_id IN (${regionIds.map(() => '?').join(', ')})`);
+      params.push(...regionIds);
     }
     if (filters.batch) {
       where.push('t.batch = ?');
@@ -295,9 +349,14 @@ function buildWhere(target, filters) {
       params.push(`-${filters.staleYears} years`);
     }
   } else if (target === 'organization') {
-    if (filters.region_id) {
-      where.push('t.region_id = ?');
-      params.push(filters.region_id);
+    if (regionIds.length) {
+      where.push(`t.region_id IN (${regionIds.map(() => '?').join(', ')})`);
+      params.push(...regionIds);
+    }
+    if (filters.keyword) {
+      const term = `%${filters.keyword.replace(/[%_]/g, '')}%`;
+      where.push('(t.name LIKE ? OR t.intro LIKE ? OR t.experience LIKE ?)');
+      params.push(term, term, term);
     }
   } else {
     if (filters.category_id) {
@@ -308,9 +367,15 @@ function buildWhere(target, filters) {
       where.push('t.level_id = ?');
       params.push(filters.level_id);
     }
-    if (filters.region_id) {
-      where.push('(t.region_id = ? OR EXISTS (SELECT 1 FROM project_region pr WHERE pr.project_id = t.id AND pr.region_id = ?))');
-      params.push(filters.region_id, filters.region_id);
+    if (regionIds.length) {
+      const placeholders = regionIds.map(() => '?').join(', ');
+      where.push(
+        `(t.region_id IN (${placeholders}) OR EXISTS (
+           SELECT 1 FROM project_region pr
+           WHERE pr.project_id = t.id AND pr.region_id IN (${placeholders})
+         ))`,
+      );
+      params.push(...regionIds, ...regionIds);
     }
     if (filters.batch) {
       where.push('t.batch = ?');
@@ -323,6 +388,13 @@ function buildWhere(target, filters) {
     if (filters.staleYears) {
       where.push("t.updated_at <= date('now', ?)");
       params.push(`-${filters.staleYears} years`);
+    }
+    if (filters.keyword) {
+      const term = `%${filters.keyword.replace(/[%_]/g, '')}%`;
+      where.push(
+        '(t.name LIKE ? OR t.keywords LIKE ? OR t.summary LIKE ? OR t.history LIKE ? OR t.feature LIKE ? OR t.lineage LIKE ? OR t.region_text LIKE ? OR t.protection_unit LIKE ?)',
+      );
+      params.push(term, term, term, term, term, term, term, term);
     }
   }
   return { table, clause: `WHERE ${where.join(' AND ')}`, params };
@@ -340,15 +412,25 @@ export function runQuery(input, { user, audience = 'admin' } = {}) {
   const parsed = parseQuery(input);
   const { table, clause, params } = buildWhere(parsed.target, parsed.filters);
   const total = get(`SELECT COUNT(*) AS n FROM ${table} t ${clause}`, params).n;
+  const keywordTerm = parsed.filters.keyword
+    ? `%${parsed.filters.keyword.replace(/[%_]/g, '')}%`
+    : '';
+  const orderClause = parsed.filters.keyword
+    ? 'ORDER BY CASE WHEN t.name = ? THEN 0 WHEN t.name LIKE ? THEN 1 ELSE 2 END, t.id'
+    : 'ORDER BY t.id';
+  const orderParams = parsed.filters.keyword
+    ? [parsed.filters.keyword, keywordTerm]
+    : [];
   const rows = all(
-    `SELECT t.id, t.${titleColumn(parsed.target)} AS title FROM ${table} t ${clause} ORDER BY t.id LIMIT ?`,
-    [...params, parsed.topN],
+    `SELECT t.id, t.${titleColumn(parsed.target)} AS title FROM ${table} t ${clause} ${orderClause} LIMIT ?`,
+    [...params, ...orderParams, parsed.topN],
   );
 
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(parsed.filters)) {
     if (['category_id', 'level_id', 'region_id', 'batch', 'status'].includes(key)) query.set(key, String(value));
   }
+  if (parsed.filters.keyword) query.set('q', parsed.filters.keyword);
   const links = [];
   if (parsed.filters.status) query.set('status', parsed.filters.status);
 
@@ -361,7 +443,7 @@ export function runQuery(input, { user, audience = 'admin' } = {}) {
   }
   if (!parsed.filters.status || parsed.filters.status === 'published') {
     const publicQuery = new URLSearchParams();
-    for (const key of ['category_id', 'level_id', 'region_id']) {
+    for (const key of ['category_id', 'level_id', 'region_id', 'q']) {
       if (query.get(key)) publicQuery.set(key, query.get(key));
     }
     const href = publicQuery.toString() ? `${publicBase}?${publicQuery.toString()}` : publicBase;
@@ -877,9 +959,18 @@ export function detectIntent(question) {
   const text = String(question || '');
   const hasQueryVerb = /(找出|筛[选出]|列出|哪些|多少|统计|查询|有没有|查看|挑[选出]|给我看|找一?下?)/.test(text);
   const hasQuestionWord = /(怎么|如何|为什么|是什么|什么意思|解释|介绍|讲讲|讲解|说明一下)/.test(text);
+  const hasAttributeQuestion =
+    /材料|用料|工具|工序|制作方式|技法|针法|特点|风格|历史|渊源|谱系|保护单位|开放时间|联系方式|模型|用途|价值/.test(text);
   const parsed = parseQuery(text);
-  const hasFilters = parsed.labels.length > 0;
-  return { isQueryIntent: !hasQuestionWord && (hasQueryVerb || hasFilters), parsed };
+  const hasStructuredFilters = Object.keys(parsed.filters).some((key) => key !== 'keyword');
+  const hasKeywordQuery = hasQueryVerb && Boolean(parsed.filters.keyword);
+  return {
+    isQueryIntent:
+      !hasQuestionWord &&
+      !hasAttributeQuestion &&
+      (hasQueryVerb || hasStructuredFilters || hasKeywordQuery),
+    parsed,
+  };
 }
 
 export function listSessions(user, limit = 20) {
