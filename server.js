@@ -9,8 +9,10 @@ import { handleApi } from './src/routes/api.js';
 import { handleAdmin } from './src/routes/admin.js';
 import { clientIp, mimeFor, sendError, sendHtml, sendNotFound } from './src/http.js';
 import { renderReactSeo } from './src/react-seo.js';
+import { rebuildSearchIndex } from './src/search.js';
 
 seedAll();
+rebuildSearchIndex();
 pruneSessions();
 setInterval(pruneSessions, 30 * 60 * 1000).unref();
 

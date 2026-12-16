@@ -45,6 +45,8 @@ export interface ProjectSummary {
   contentSource: string;
   sourceCode: string;
   sourceUrl: string;
+  archiveLevel: 'complete' | 'basic';
+  archiveLabel: string;
   featured: boolean;
   coverUrl: string;
   videoUrl: string;

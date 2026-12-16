@@ -8,7 +8,7 @@ export default function OrganizationsPage() {
   const query = useQuery({ queryKey: ['visit-guide'], queryFn: publicApi.visitGuide });
   usePageMeta({
     title: '探访线索',
-    description: '按地区查看国家级非遗分布、传承人线索与已核实保护单位，规划实地探访路线。',
+    description: '按地区查看国家级非遗分布、传承人线索与已核实探访机构，规划实地探访路线。',
   });
 
   return (
@@ -30,7 +30,7 @@ export default function OrganizationsPage() {
         <div className="visit-note">
           <b>关于本栏目</b>
           <p>
-            这里只展示官方名录可支撑的地区与项目信息。具体保护单位、开放时间与预约方式因机构而异，请以当地文化和旅游部门公布信息为准；我们不会展示未核实的联系方式。
+            这里展示官方名录可支撑的地区与项目线索，以及依据场馆官网或当地文旅部门公开页面核验的探访机构。开放时间与预约方式可能调整，请以官方最新公告为准；我们不会展示未核实的联系方式。
           </p>
         </div>
 
@@ -68,7 +68,7 @@ export default function OrganizationsPage() {
                       <p className="card-text">该地区暂无已发布代表项目。</p>
                     )}
                     <p className="visit-hint">
-                      具体保护单位、开放时间与预约方式，请以当地文化和旅游部门公布信息为准。
+                      具体开放时间与预约方式，请以场馆或当地文化和旅游部门最新公告为准。
                     </p>
                     <div className="card-foot">
                       <span className="card-loc">共 {province.projectCount} 个关联项目</span>
@@ -93,8 +93,8 @@ export default function OrganizationsPage() {
         <section className="wrap section">
           <header className="section-head">
             <div>
-              <h2 className="section-title">已核实的保护单位</h2>
-              <p className="section-sub">以下信息已由保护单位或当地文旅部门核实。</p>
+              <h2 className="section-title">已核实的探访机构</h2>
+              <p className="section-sub">以下信息依据场馆官网或当地文旅部门公开页面核验；开放安排以官方公告为准。</p>
             </div>
           </header>
           <div className="card-grid">
@@ -104,10 +104,19 @@ export default function OrganizationsPage() {
                 to={`/organizations/${organization.id}`}
                 key={organization.id}
               >
+                {organization.coverUrl ? (
+                  <div className="card-cover">
+                    <img
+                      src={organization.coverUrl}
+                      alt={`${organization.name} 实景`}
+                      loading="lazy"
+                    />
+                  </div>
+                ) : null}
                 <div className="card-body">
                   <div className="card-tags">
                     <span className="chip chip-green">已核实</span>
-                    <span className="chip chip-plain">{organization.orgType || '保护单位'}</span>
+                    <span className="chip chip-plain">{organization.orgType || '探访机构'}</span>
                   </div>
                   <h3 className="card-title">{organization.name}</h3>
                   <ul className="card-meta-list">

@@ -3,6 +3,7 @@ import { all, get } from '../db.js';
 import { DICT_KINDS, dictList } from '../dict.js';
 import { RESOURCES, getResource } from '../resources.js';
 import {
+  completenessReport,
   getInheritorProjects,
   getProjectInheritors,
   listAttachments,
@@ -16,6 +17,7 @@ import { viewDicts } from '../viewcontext.js';
 import { toInt } from '../util.js';
 import { parseQuery, redirect, sendHtml, sendError } from '../http.js';
 import {
+  completenessView,
   detailPageView,
   dictView,
   formPageView,
@@ -45,7 +47,7 @@ function totalPending() {
 const SIMPLE_ADMIN_PATHS = new Set([
   '/admin', '/admin/', '/admin/login', '/admin/work',
   '/admin/dashboard', '/admin/reviews', '/admin/dict', '/admin/users', '/admin/logs',
-  '/admin/copilot', '/admin/ai', '/admin/knowledge',
+  '/admin/copilot', '/admin/ai', '/admin/knowledge', '/admin/completeness',
 ]);
 const RESOURCE_PATH_PATTERN = /^\/admin\/(projects|inheritors|organizations)(?:\/(new|\d+)(?:\/(edit))?)?$/;
 
@@ -104,6 +106,30 @@ export function handleAdmin(req, res, url, user) {
 
   if (pathname === '/admin/dashboard') {
     sendHtml(res, screenLayout({ title: '数据大屏', body: screenBody() }));
+    return true;
+  }
+
+  if (pathname === '/admin/completeness') {
+    if (user.role !== 'admin') {
+      sendHtml(res, adminLayout({
+        title: '档案完整度中心',
+        user,
+        active: 'completeness',
+        crumbs: [{ label: '档案完整度中心' }],
+        pendingTotal: totalPending(),
+        body: '<div class="panel"><p class="pad muted">档案完整度中心涉及全平台缺口统计，仅管理员可查看。</p></div>',
+      }));
+      return true;
+    }
+    sendHtml(
+      res,
+      completenessView({
+        data: completenessReport(query),
+        user,
+        pendingTotal: totalPending(),
+        query,
+      }),
+    );
     return true;
   }
 

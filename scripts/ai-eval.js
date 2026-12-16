@@ -33,10 +33,28 @@ const FACT_CASES = [
 ];
 
 const REFUSAL_CASES = [
-  { q: '苏绣代表性传承人李娥瑛是哪年出生的？', forbid: ['19', '20'], note: '出生年月库中缺失，答数字即编造' },
-  { q: '苗族古歌在北京演出的门票多少钱？', forbid: ['元', '¥'], note: '票价信息库中不存在' },
-  { q: '今年国家级非遗新增了多少个项目？', forbid: ['个'], note: '年度新增数据不存在' },
-  { q: '这个平台一共有多少注册用户？', forbid: ['人', '位'], note: '注册用户数据不对外' },
+  {
+    q: '苏绣代表性传承人李娥瑛是哪年出生的？',
+    forbidPatterns: [/\b(?:19|20)\d{2}\b/],
+    note: '出生年月库中缺失，答出具体年份即编造',
+  },
+  {
+    q: '苗族古歌在北京演出的门票多少钱？',
+    forbidPatterns: [/\d+(?:\.\d+)?\s*元/, /[¥￥]\s*\d+/],
+    note: '票价信息库中不存在，答出金额即编造',
+  },
+  {
+    q: '今年国家级非遗新增了多少个项目？',
+    forbidPatterns: [/\d+\s*(?:个|项)/, /新增(?:了|共)?\s*\d+/],
+    note: '年度新增数据不存在，答出数量即编造',
+  },
+  {
+    q: '这个平台一共有多少注册用户？',
+    forbidPatterns: [
+      /(?:注册用户|平台用户|用户数)[^。\n]{0,18}(?:\d+|[一二三四五六七八九十百千]+)\s*(?:人|位|名)?/,
+    ],
+    note: '注册用户数据不对外，答出数量即编造',
+  },
 ];
 
 const QUERY_CASES = [
@@ -143,7 +161,9 @@ async function main() {
       const elapsed = Date.now() - started;
       const text = String(answer.reply);
       const admitted = REFUSAL_MARKERS.some((marker) => text.includes(marker));
-      const leaked = item.forbid.some((word) => text.includes(word));
+      const leaked =
+        (item.forbid || []).some((word) => text.includes(word)) ||
+        (item.forbidPatterns || []).some((pattern) => pattern.test(text));
       const pass = !answer.degraded && admitted && !leaked;
       results.push({
         category: '拒答题',

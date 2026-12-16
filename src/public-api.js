@@ -62,6 +62,12 @@ function decorateRegion(row) {
 
 function projectDto(row) {
   const item = decorateRegion(row);
+  const completeText =
+    String(item.summary || '').trim().length >= 30 &&
+    String(item.history || '').trim().length >= 30 &&
+    String(item.feature || '').trim().length >= 30;
+  const archiveLevel = completeText ? 'complete' : 'basic';
+  const archiveLabel = completeText ? '完整文字档案' : '基础名录档案';
   const projects = modelsForProject(item.id).map((model) => ({
     id: model.id,
     title: model.title,
@@ -99,6 +105,8 @@ function projectDto(row) {
     contentSource: item.content_source || '',
     sourceCode: item.source_code || '',
     sourceUrl: item.source_url || '',
+    archiveLevel,
+    archiveLabel,
     featured: Boolean(item.featured),
     coverUrl: publicFileUrl(item.cover_path),
     videoUrl: item.video_url || '',

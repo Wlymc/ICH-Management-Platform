@@ -15,10 +15,12 @@ export function ProjectNarration({
   const [result, setResult] = useState<NarrationData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const generate = async () => {
     setLoading(true);
     setError('');
+    setNotice('');
     try {
       setResult(await publicApi.narrate(projectId, mode));
     } catch (caught) {
@@ -34,6 +36,32 @@ export function ProjectNarration({
     const utterance = new SpeechSynthesisUtterance(result.script);
     utterance.lang = 'zh-CN';
     speechSynthesis.speak(utterance);
+  };
+
+  const fullScript = () =>
+    result ? `${result.title}\n\n${result.script}\n\n依据：${result.source}` : '';
+
+  const copyScript = async () => {
+    if (!result) return;
+    try {
+      await navigator.clipboard.writeText(fullScript());
+      setNotice('讲解稿已复制，可直接粘贴到主持稿或导览稿中。');
+    } catch {
+      setNotice('浏览器未允许自动复制，请直接选择上方讲解词文本。');
+    }
+  };
+
+  const downloadScript = () => {
+    if (!result) return;
+    const blob = new Blob(['\uFEFF', fullScript()], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeName = projectName.replace(/[\\/:*?"<>|]/g, '_');
+    link.href = url;
+    link.download = `${safeName}-${result.label}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setNotice('讲解稿已导出为 TXT 文件。');
   };
 
   return (
@@ -59,6 +87,7 @@ export function ProjectNarration({
             onClick={() => {
               setMode(value);
               setResult(null);
+              setNotice('');
             }}
             key={value}
           >
@@ -76,12 +105,21 @@ export function ProjectNarration({
           {loading ? '正在整理讲解词…' : '生成讲解词'}
         </button>
         {result ? (
-          <button className="ai-speak" type="button" onClick={speak}>
-            朗读
-          </button>
+          <>
+            <button className="ai-speak" type="button" onClick={speak}>
+              朗读
+            </button>
+            <button className="ai-speak" type="button" onClick={() => void copyScript()}>
+              复制全文
+            </button>
+            <button className="ai-speak" type="button" onClick={downloadScript}>
+              导出 TXT
+            </button>
+          </>
         ) : null}
       </div>
       {error ? <p className="ai-error">{error}</p> : null}
+      {notice ? <p className="ai-narration-notice" role="status">{notice}</p> : null}
       {result ? (
         <div className="ai-narration-result">
           {result.sections.map((section) => (

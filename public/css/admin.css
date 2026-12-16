@@ -75,6 +75,23 @@
 .stat-value em { font-style: normal; font-size: 13px; color: var(--ink-3); margin-left: 4px; font-weight: 400; }
 .stat-hint { font-size: 12.5px; color: var(--ink-3); }
 
+.stat-card-link { text-decoration: none; color: inherit; transition: border-color .15s, transform .15s, box-shadow .15s; }
+.stat-card-link:hover { border-color: var(--red); transform: translateY(-1px); box-shadow: 0 8px 22px rgba(80, 52, 38, .08); }
+
+/* ============ 档案完整度中心 ============ */
+.completeness-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; padding: 15px 20px; }
+.completeness-guide > div { display: flex; flex-direction: column; gap: 4px; color: var(--ink-2); font-size: 12.5px; line-height: 1.7; }
+.completeness-guide b { color: var(--ink); font-size: 13px; }
+.completeness-guide code { background: #f4f1eb; padding: 1px 5px; border-radius: 3px; font-size: 11.5px; }
+.completeness-table td { vertical-align: top; }
+.completeness-meter { display: flex; align-items: center; gap: 8px; min-width: 140px; }
+.completeness-meter b { width: 38px; font-size: 12.5px; text-align: right; }
+.completeness-meter-track { flex: 1; height: 7px; overflow: hidden; border-radius: 999px; background: #eee9e2; }
+.completeness-meter-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c99b49, #c34f42); }
+.completeness-missing { display: flex; flex-wrap: wrap; gap: 5px; max-width: 430px; }
+.completeness-missing .chip { padding: 2px 7px; font-size: 11.5px; }
+.completeness-stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+
 /* ============ 工作台 ============ */
 .wb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; align-items: start; }
 .todo-list { list-style: none; margin: 0; padding: 8px 20px 16px; display: flex; flex-direction: column; gap: 6px; }
@@ -233,6 +250,7 @@
   .admin-topbar { height: auto; padding: 10px 16px; flex-wrap: wrap; }
   .admin-body { padding: 16px; }
   .wb-cats { grid-template-columns: 1fr; }
+  .completeness-guide { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 640px) {

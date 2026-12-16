@@ -13,7 +13,7 @@ export default function OrganizationDetailPage() {
     enabled: Number.isFinite(id) && id > 0,
   });
   usePageMeta({
-    title: query.data ? `${query.data.organization.name} · 非遗传承基地` : '传承基地详情',
+    title: query.data ? `${query.data.organization.name} · 探访机构` : '探访机构详情',
     description: query.data
       ? `${query.data.organization.name}：${
           query.data.organization.intro || '查看开放信息、体验项目与关联非遗项目。'
@@ -23,7 +23,10 @@ export default function OrganizationDetailPage() {
   });
   if (query.isPending) return <LoadingState />;
   if (query.isError) return <ErrorState error={query.error} />;
-  const { organization, projects } = query.data;
+  const { organization, projects, attachments } = query.data;
+  const images = (attachments || []).filter(
+    (attachment) => attachment.kind === 'image' && attachment.url,
+  );
   return (
     <>
       <section className="page-head">
@@ -56,16 +59,35 @@ export default function OrganizationDetailPage() {
                 <dt>预约电话</dt>
                 <dd>{organization.phone || '待核实'}</dd>
               </div>
-              <div>
-                <dt>联系人</dt>
-                <dd>{organization.manager || '待核实'}</dd>
-              </div>
+              {organization.manager ? (
+                <div>
+                  <dt>联系人</dt>
+                  <dd>{organization.manager}</dd>
+                </div>
+              ) : null}
               <div className="is-wide">
                 <dt>交通提示</dt>
                 <dd>{organization.traffic || '待补充'}</dd>
               </div>
             </div>
           </section>
+          {images.length ? (
+            <section className="block">
+              <h2 className="section-title">馆区与展陈实景</h2>
+              <div className="gallery-grid is-2col">
+                {images.map((image) => (
+                  <figure className="gallery-item" key={image.id}>
+                    <img
+                      src={image.url}
+                      alt={image.title || `${organization.name} 实景`}
+                      loading="lazy"
+                    />
+                    <figcaption>{image.title || '馆区实景'}</figcaption>
+                  </figure>
+                ))}
+              </div>
+            </section>
+          ) : null}
           {projects.length ? (
             <section className="block">
               <h2 className="section-title">在此保护传承的项目</h2>

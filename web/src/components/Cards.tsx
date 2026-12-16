@@ -45,6 +45,9 @@ export function ProjectCard({ project }: { project: ProjectSummary }) {
         <div className="card-tags">
           <span className="chip chip-red">{project.categoryName}</span>
           <span className="chip chip-plain">{project.levelName}</span>
+          {project.archiveLevel === 'basic' ? (
+            <span className="chip chip-archive">基础名录</span>
+          ) : null}
         </div>
         <h3 className="card-title">{project.name}</h3>
         <p className="card-summary">{project.summary || '档案内容正在完善中。'}</p>

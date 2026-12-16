@@ -393,11 +393,31 @@ async function main() {
     check('工作台页面可访问', workPage.status === 200 && workHtml.includes('工作台'));
     const screenPage = await request('/admin/dashboard');
     check('数据大屏页面可访问', screenPage.status === 200);
+    const completenessPage = await request('/admin/completeness');
+    const completenessHtml = await completenessPage.text();
+    check(
+      '档案完整度中心页面可访问',
+      completenessPage.status === 200 &&
+        completenessHtml.includes('档案完整度中心') &&
+        completenessHtml.includes('缺授权图片') &&
+        completenessHtml.includes('待补长文项目'),
+    );
 
     console.log('\n[4] 统计接口');
     const stats = await json('/api/stats/dashboard');
     const statsData = stats.payload?.data;
     check('统计接口返回数据', stats.status === 200 && statsData?.totals?.projects > 0);
+    const completeness = await json('/api/completeness');
+    const completenessData = completeness.payload?.data;
+    check(
+      '档案完整度接口返回真实缺口',
+      completeness.status === 200 &&
+        completenessData?.metrics?.projectTotal >= 150 &&
+        completenessData?.metrics?.completeProjects >= 70 &&
+        completenessData?.metrics?.unlicensedImages > 0 &&
+        completenessData?.metrics?.organizationTotal >= 5 &&
+        Array.isArray(completenessData?.items),
+    );
     check(
       '十大类目均有已发布项目',
       Array.isArray(statsData?.byCategory) && statsData.byCategory.length === 10 && statsData.byCategory.every((item) => item.value > 0),
@@ -509,6 +529,7 @@ async function main() {
       '/organizations',
       '/admin/work',
       '/admin/dashboard',
+      '/admin/completeness',
       '/admin/projects',
       '/admin/projects/new',
       `/admin/projects/${projectId}`,
@@ -666,6 +687,41 @@ async function main() {
           (project) => (project.models || []).length === 0,
         ),
     );
+    const showcaseIds = [162, 164, 168, 169, 176];
+    const showcaseDetails = await Promise.all(
+      showcaseIds.map((id) => json(`/api/public/projects/${id}`)),
+    );
+    check(
+      '5 个 3D 主展示项目已补齐长文与来源',
+      showcaseDetails.every((res) => {
+        const p = res.payload?.data?.project;
+        return res.status === 200 && p?.archiveLevel === 'complete' &&
+          p?.summary?.length >= 60 && p?.history?.length >= 60 &&
+          p?.feature?.length >= 60 && Boolean(p?.protectionUnit) &&
+          String(p?.sourceUrl || '').startsWith('https://www.ihchina.cn/');
+      }),
+    );
+    const basicArchive = await json('/api/public/projects/99');
+    check(
+      '未补齐长文的项目标记为基础名录档案',
+      basicArchive.status === 200 &&
+        basicArchive.payload?.data?.project?.archiveLevel === 'basic' &&
+        basicArchive.payload?.data?.project?.archiveLabel === '基础名录档案',
+    );
+    const secondBatchIds = [98, 110, 112, 122, 128, 129, 139, 148, 178, 188];
+    const secondBatchDetails = await Promise.all(
+      secondBatchIds.map((id) => json(`/api/public/projects/${id}`)),
+    );
+    check(
+      '第二批 10 个主展示项目已补齐长文与来源',
+      secondBatchDetails.every((res) => {
+        const p = res.payload?.data?.project;
+        return res.status === 200 && p?.archiveLevel === 'complete' &&
+          p?.summary?.length >= 60 && p?.history?.length >= 60 &&
+          p?.feature?.length >= 60 && Boolean(p?.protectionUnit) &&
+          String(p?.sourceUrl || '').startsWith('https://www.ihchina.cn/');
+      }),
+    );
     const invalidProjectSort = await json('/api/public/projects?sort=certified_year');
     check(
       '项目列表对不存在的认定年份排序安全回退',
@@ -704,6 +760,14 @@ async function main() {
       '录入员访问操作日志被拒绝',
       editorLogPage.status === 200 && editorLogHtml.includes('仅管理员可查看'),
     );
+    const editorCompleteness = await request('/admin/completeness');
+    const editorCompletenessHtml = await editorCompleteness.text();
+    check(
+      '录入员访问档案完整度中心被提示无权限',
+      editorCompleteness.status === 200 && editorCompletenessHtml.includes('仅管理员可查看'),
+    );
+    const editorCompletenessApi = await json('/api/completeness');
+    check('录入员无法访问档案完整度接口（403）', editorCompletenessApi.status === 403, `实际 ${editorCompletenessApi.status}`);
     const editorDictPage = await request('/admin/dict');
     const editorDictHtml = await editorDictPage.text();
     check(
@@ -744,6 +808,7 @@ async function main() {
     check(
       '管理员侧边栏包含审核中心、用户管理与操作日志',
       adminWorkHtml.includes('当前角色：管理员') &&
+        adminWorkHtml.includes('href="/admin/completeness"') &&
         adminWorkHtml.includes('href="/admin/reviews"') &&
         adminWorkHtml.includes('href="/admin/users"') &&
         adminWorkHtml.includes('href="/admin/logs"'),
@@ -928,8 +993,40 @@ async function main() {
       '探访页由 React 应用接管',
       visitHtml.includes('<div id="root"></div>') && visitHtml.includes('/app/assets/'),
     );
-    const visitApi = await json('/api/public/organizations');
-    check('探访 API 可用', visitApi.status === 200 && Array.isArray(visitApi.payload?.data?.items));
+    const visitApi = await json('/api/public/organizations?pageSize=50');
+    check(
+      '探访 API 可用并返回已核实机构',
+      visitApi.status === 200 &&
+        Array.isArray(visitApi.payload?.data?.items) &&
+        ['中国工艺美术馆 中国非物质文化遗产馆', '南京市民俗博物馆（南京市非物质文化遗产馆）', '苏州丝绸博物馆']
+          .every((name) => (visitApi.payload?.data?.items || []).some((item) => item.name === name)),
+    );
+    const showcaseVisitGuide = await json('/api/public/visit');
+    check(
+      '探访线索返回 5 家已核实机构',
+      showcaseVisitGuide.status === 200 &&
+        Number(showcaseVisitGuide.payload?.data?.meta?.verifiedOrganizationTotal) >= 5 &&
+        (showcaseVisitGuide.payload?.data?.verifiedOrganizations || []).length >= 5,
+    );
+    const showcaseOrgs = showcaseVisitGuide.payload?.data?.verifiedOrganizations || [];
+    check(
+      '5 家探访机构已接入实景封面',
+      showcaseOrgs.length >= 5 && showcaseOrgs.every((item) => Boolean(item.coverUrl)),
+    );
+    const orgDetailWithImages = await json(`/api/public/organizations/${showcaseOrgs[0]?.id || 13}`);
+    check(
+      '探访机构实景图已入库并标记授权待核验',
+      orgDetailWithImages.status === 200 &&
+        (orgDetailWithImages.payload?.data?.attachments || []).length >= 4 &&
+        (orgDetailWithImages.payload?.data?.attachments || []).every(
+          (item) => item.kind === 'image' && item.sourceKind.includes('授权待核验') && !item.license,
+        ),
+    );
+    const dictWithOrgTypes = await json('/api/dict');
+    check(
+      '机构类型字典包含专题博物馆',
+      (dictWithOrgTypes.payload?.data?.org_type || []).some((item) => item.name === '专题博物馆'),
+    );
 
     const detailForAi = await request(`/projects/${sampleProject ? sampleProject.id : 1}`);
     const detailForAiHtml = await detailForAi.text();
@@ -944,6 +1041,10 @@ async function main() {
     check(
       'React 构建包含三种讲解词模式',
       ['brief', 'detailed', 'child'].every((mode) => projectChunk.includes(mode)),
+    );
+    check(
+      '讲解词支持复制与 TXT 导出',
+      projectChunk.includes('复制全文') && projectChunk.includes('导出 TXT'),
     );
 
     const narrationBrief = await json(`/api/public/ai/narrate?project_id=${sampleProject ? sampleProject.id : 1}&mode=brief`);
@@ -978,11 +1079,17 @@ async function main() {
       guestAnswer.status === 200 && String(guestAnswer.payload?.data?.reply || '').length > 10,
       `HTTP ${guestAnswer.status}`,
     );
+    const guestSources = guestAnswer.payload?.data?.sources || [];
     check(
       '游客回答带可点击来源',
-      (guestAnswer.payload?.data?.sources || []).length > 0,
-      `${(guestAnswer.payload?.data?.sources || []).length} 条`,
+      guestSources.length > 0,
+      `${guestSources.length} 条`,
     );
+    check(
+      'AI 来源附档案摘录与结构化事实',
+      guestSources.some((source) => String(source.snippet || '').includes('申报地区：贵州省')),
+    );
+    check('AI 来源面板展示回答依据', mainBundle.includes('回答依据'));
     check(
       '游客回答带可直接跳转的非遗推荐',
       (guestAnswer.payload?.data?.links || []).length > 0 &&

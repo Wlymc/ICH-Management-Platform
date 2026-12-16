@@ -73,6 +73,11 @@ function sourceTypeLabel(type: ChatSource['type']) {
   return '知识';
 }
 
+function sourceExcerpt(value: string) {
+  const content = String(value || '').replace(/\s+/g, ' ').trim();
+  return content.length > 96 ? `${content.slice(0, 96)}…` : content;
+}
+
 function SourceList({ sources }: { sources: ChatSource[] }) {
   if (!sources.length) return null;
   const labels = {
@@ -82,15 +87,20 @@ function SourceList({ sources }: { sources: ChatSource[] }) {
   };
   return (
     <div className="ai-source">
-      <b>来源</b>
+      <b>回答依据</b>
       <ul>
         {sources.slice(0, 4).map((source) => (
           <li key={`${source.type}-${source.id}`}>
-            <span className="ai-source-tag">{sourceTypeLabel(source.type)}</span>
-            <span className={`ai-source-verification is-${source.verification}`}>
-              {labels[source.verification]}
-            </span>
-            <a href={source.href || undefined}>{source.title}</a>
+            <div className="ai-source-head">
+              <span className="ai-source-tag">{sourceTypeLabel(source.type)}</span>
+              <span className={`ai-source-verification is-${source.verification}`}>
+                {labels[source.verification]}
+              </span>
+              <a href={source.href || undefined}>{source.title}</a>
+            </div>
+            {source.snippet ? (
+              <p className="ai-source-excerpt">{sourceExcerpt(source.snippet)}</p>
+            ) : null}
           </li>
         ))}
       </ul>

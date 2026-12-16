@@ -80,7 +80,7 @@ export function workbenchView({ user, data }) {
     <div class="head-actions">
       <a class="btn btn-primary" href="/admin/projects/new">＋ 新建项目</a>
       <a class="btn btn-ghost" href="/admin/inheritors/new">＋ 新建传承人</a>
-      ${isAdmin ? '<a class="btn btn-ghost" href="/admin/dashboard" target="_blank" rel="noopener">全屏数据大屏 ↗</a>' : ''}
+      ${isAdmin ? '<a class="btn btn-ghost" href="/admin/completeness">档案完整度中心 →</a><a class="btn btn-ghost" href="/admin/dashboard" target="_blank" rel="noopener">全屏数据大屏 ↗</a>' : ''}
     </div>
   </div>
 
@@ -805,6 +805,125 @@ export function usersView({ users, user, pendingTotal }) {
     pendingTotal,
     wide: true,
     scripts: ['/assets/js/admin.js'],
+    body,
+  });
+}
+
+/* ---------------- 档案完整度中心 ---------------- */
+
+const COMPLETENESS_FOCUS_LABELS = {
+  all: '全部项目',
+  content: '待补长文与基础字段',
+  source: '缺来源链接',
+  image: '缺授权图片',
+  inheritor: '缺关联传承人',
+  complete: '长文完整项目',
+  organization: '探访机构',
+};
+
+function completenessTags(item) {
+  if (!item.missing.length) return '<span class="chip chip-green">齐全</span>';
+  return `<div class="completeness-missing">${item.missing
+    .map((label) => `<span class="chip ${label === '授权图片' ? 'chip-red' : 'chip-gold'}">${h(label)}</span>`)
+    .join('')}</div>`;
+}
+
+export function completenessView({ data, user, pendingTotal, query = {} }) {
+  const { metrics, focus = 'all', kind = 'project', items, pageInfo } = data;
+  const focusOptions = Object.entries(COMPLETENESS_FOCUS_LABELS)
+    .map(([value, label]) => `<option value="${value}"${focus === value ? ' selected' : ''}>${h(label)}</option>`)
+    .join('');
+  const metricCard = (href, label, value, unit, hint, highlight = false) => `
+    <a class="stat-card stat-card-link${highlight ? ' is-highlight' : ''}" href="${href}">
+      <span class="stat-label">${h(label)}</span>
+      <span class="stat-value">${value}<em>${h(unit)}</em></span>
+      <span class="stat-hint">${h(hint)}</span>
+    </a>`;
+
+  const projectRows = items
+    .map((item) => {
+      const score = Math.max(0, Math.min(100, Number(item.completenessScore || 0)));
+      return `<tr>
+        <td><a class="link" href="/admin/projects/${item.id}/edit">${h(item.name)}</a><div class="muted"><code class="code">${h(item.code || '—')}</code></div></td>
+        <td>${h(item.categoryName || '未分类')}<div class="muted">${h(item.regionLabel || '地区待补')}</div></td>
+        <td>
+          <div class="completeness-meter"><span class="completeness-meter-track"><i style="width:${score}%"></i></span><b>${score}%</b></div>
+          <div class="muted">${item.complete ? '长文完整' : '基础名录档案'}</div>
+        </td>
+        <td>${completenessTags(item)}</td>
+        <td><b>${item.imageCount}</b> 张<div class="muted">授权字段 ${item.licensedImageCount}</div></td>
+        <td><a class="btn btn-xs btn-ghost" href="/admin/projects/${item.id}/edit">去补录</a></td>
+      </tr>`;
+    })
+    .join('');
+
+  const organizationRows = items
+    .map((item) => `<tr>
+      <td><a class="link" href="/admin/organizations/${item.id}/edit">${h(item.name)}</a><div class="muted"><code class="code">${h(item.code || '—')}</code></div></td>
+      <td>${h(item.orgType || '未分类')}<div class="muted">${h(item.regionLabel || '地区待补')}</div></td>
+      <td>${h(item.address || '待补')}</td>
+      <td>${h(item.phone || '待补')}</td>
+      <td>${h(item.openHours || '待补')}</td>
+      <td>${item.sourceUrl ? `<a class="link" href="${h(item.sourceUrl)}" target="_blank" rel="noopener">官方来源</a>` : '<span class="muted">待补</span>'}</td>
+      <td>${completenessTags(item)}</td>
+      <td><a class="btn btn-xs btn-ghost" href="/admin/organizations/${item.id}/edit">去补录</a></td>
+    </tr>`)
+    .join('');
+
+  const table = kind === 'organization'
+    ? `<div class="table-wrap"><table class="data-table completeness-table">
+        <thead><tr><th style="min-width:220px">探访机构</th><th>类型 / 地区</th><th>地址</th><th>公开电话</th><th>开放时间</th><th>来源</th><th>缺项</th><th>操作</th></tr></thead>
+        <tbody>${organizationRows || '<tr><td colspan="8"><p class="muted pad">没有符合条件的探访机构</p></td></tr>'}</tbody>
+      </table></div>`
+    : `<div class="table-wrap"><table class="data-table completeness-table">
+        <thead><tr><th style="min-width:230px">项目</th><th>类别 / 地区</th><th>完整度</th><th>缺项</th><th>图片授权</th><th>操作</th></tr></thead>
+        <tbody>${projectRows || '<tr><td colspan="6"><p class="muted pad">没有符合条件的项目</p></td></tr>'}</tbody>
+      </table></div>`;
+
+  const body = `
+  <div class="page-head-row">
+    <div>
+      <h1 class="admin-title">档案完整度中心</h1>
+      <p class="admin-sub">统一查看项目长文、来源链接、关联传承人、图片授权与探访机构信息的缺口。</p>
+    </div>
+    <div class="head-actions">
+      <a class="btn btn-ghost" href="/admin/projects">项目列表 →</a>
+      <a class="btn btn-ghost" href="/admin/organizations">探访机构 →</a>
+    </div>
+  </div>
+
+  <div class="stat-row completeness-stats">
+    ${metricCard('/admin/completeness?focus=all', '已发布项目', metrics.projectTotal, '项', '纳入完整度统计')}
+    ${metricCard('/admin/completeness?focus=complete', '长文完整项目', metrics.completeProjects, '项', '简介、历史与技艺均已补齐')}
+    ${metricCard('/admin/completeness?focus=content', '待补长文项目', metrics.basicProjects, '项', '仍为基础名录档案', metrics.basicProjects > 0)}
+    ${metricCard('/admin/completeness?focus=source', '缺来源链接', metrics.missingSource, '项', '建议补充官方或权威来源')}
+    ${metricCard('/admin/completeness?focus=image', '缺授权图片', metrics.unlicensedImages, '张图片', '授权字段均为空的图片')}
+    ${metricCard('/admin/completeness?focus=organization', '已核实探访机构', metrics.organizationTotal, '家', `其中 ${metrics.organizationMissingCover} 家缺少实景封面`)}
+  </div>
+
+  <section class="panel completeness-guide">
+    <div><b>完整度口径</b><span>项目简介不少于 30 字，历史渊源、技艺特征不少于 30 字；关键词、保护单位、来源链接、关联传承人和授权图片分别统计。</span></div>
+    <div><b>授权口径</b><span>图片需同时具备来源说明，并填写 <code>license</code> 或 <code>authorized_at</code>；仅有网络来源不等于已授权。</span></div>
+  </section>
+
+  <form class="toolbar" method="get" action="/admin/completeness">
+    <input class="toolbar-search" type="search" name="q" value="${h(query.q || '')}" placeholder="搜索项目、机构、类别或地区">
+    <select name="focus">${focusOptions}</select>
+    <button class="btn btn-primary" type="submit">查看</button>
+    <a class="btn btn-ghost" href="/admin/completeness">重置</a>
+  </form>
+
+  ${table}
+  ${paginationBar('/admin/completeness', query, pageInfo)}
+  `;
+
+  return adminLayout({
+    title: '档案完整度中心',
+    user,
+    active: 'completeness',
+    crumbs: [{ label: '档案完整度中心' }],
+    pendingTotal,
+    wide: true,
     body,
   });
 }

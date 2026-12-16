@@ -91,6 +91,14 @@ export default function ProjectDetailPage() {
           {project.contentSource ? (
             <p className="content-source">内容来源：{project.contentSource}</p>
           ) : null}
+          {project.archiveLevel === 'basic' ? (
+            <div className="archive-banner" role="note">
+              <strong>基础名录档案</strong>
+              <span>
+                本项目目前收录官方名录的基础字段，历史渊源、技艺特征等长文资料仍在持续补充。
+              </span>
+            </div>
+          ) : null}
           {project.history ? (
             <section className="block">
               <h2 className="section-title">历史渊源</h2>

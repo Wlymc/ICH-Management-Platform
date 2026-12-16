@@ -10,8 +10,18 @@ import {
 } from './resources.js';
 import { dicts, invalidateDicts, resolveRef, resolveRegion } from './dict.js';
 import { clamp, nowIso, paginate, text, longText, toInt } from './util.js';
+import { rebuildSearchIndex } from './search.js';
 
 export const SORTABLE = ['updated_at', 'created_at', 'name', 'code', 'published_year', 'certified_year'];
+
+/** 档案变更后同步刷新全文索引；数据量较小时全量重建可避免索引与审核状态不一致。 */
+function refreshSearchIndex() {
+  try {
+    rebuildSearchIndex();
+  } catch (error) {
+    console.error('[search] 索引刷新失败', error);
+  }
+}
 
 export function canEdit(user, row) {
   if (!user) return false;
@@ -216,6 +226,7 @@ export function createRow(resource, payload, user, ip = '') {
     return newId;
   });
   writeAudit(user, 'create', resource.key, id, data[resource.titleField], '新建记录', ip);
+  refreshSearchIndex();
   return id;
 }
 
@@ -251,6 +262,7 @@ export function updateRow(resource, id, payload, user, ip = '') {
     }
   });
   writeAudit(user, 'update', resource.key, id, merged[resource.titleField], '更新记录', ip);
+  refreshSearchIndex();
   return id;
 }
 
@@ -265,6 +277,7 @@ export function deleteRow(resource, id, user, ip = '') {
     run(`DELETE FROM ${resource.table} WHERE id = ?`, [id]);
   });
   writeAudit(user, 'delete', resource.key, id, row[resource.titleField], '删除记录及其多媒体档案', ip);
+  refreshSearchIndex();
 }
 
 export function bulkAction(resource, ids, action, user, ip = '') {
@@ -333,6 +346,7 @@ export function reviewRow(resource, id, action, note, user, ip = '') {
     approving ? '审核通过并发布' : `退回：${text(note, 120)}`,
     ip,
   );
+  refreshSearchIndex();
 }
 
 export function pendingCount(resource) {
@@ -559,6 +573,153 @@ export function dashboardStats() {
     recentLogs,
     recentProjects,
     recentTrend: recentTrend.map((row) => ({ name: row.month, value: Number(row.n) })),
+    generatedAt: nowIso(),
+  };
+}
+
+/** 档案完整度治理：按统一口径统计项目内容、来源、授权与探访机构缺口。 */
+export function completenessReport(query = {}) {
+  const allowedFocus = ['all', 'content', 'source', 'image', 'inheritor', 'complete', 'organization'];
+  const focus = allowedFocus.includes(String(query.focus || '')) ? String(query.focus) : 'all';
+  const keyword = text(query.q, 80).toLowerCase();
+  const projects = all(
+    `SELECT p.id, p.code, p.name, p.status, p.summary, p.history, p.feature, p.keywords,
+            p.protection_unit, p.source_url, p.content_source, p.updated_at,
+            c.name AS category_name, r.name AS region_name,
+            (SELECT COUNT(*) FROM attachment a
+              WHERE a.owner_type = 'project' AND a.owner_id = p.id AND a.kind = 'image') AS image_count,
+            (SELECT COUNT(*) FROM attachment a
+              WHERE a.owner_type = 'project' AND a.owner_id = p.id AND a.kind = 'image'
+                AND (TRIM(COALESCE(a.license, '')) <> '' OR TRIM(COALESCE(a.authorized_at, '')) <> '')) AS licensed_image_count,
+            (SELECT COUNT(*) FROM project_inheritor pi
+              JOIN inheritor i ON i.id = pi.inheritor_id
+              WHERE pi.project_id = p.id AND i.status = 'published') AS inheritor_count
+     FROM project p
+     LEFT JOIN heritage_category c ON c.id = p.category_id
+     LEFT JOIN region r ON r.id = p.region_id
+     WHERE p.status = 'published'
+     ORDER BY p.id`,
+  ).map((row) => {
+    const summaryReady = String(row.summary || '').trim().length >= 30;
+    const historyReady = String(row.history || '').trim().length >= 30;
+    const featureReady = String(row.feature || '').trim().length >= 30;
+    const keywordsReady = Boolean(String(row.keywords || '').trim());
+    const protectionReady = Boolean(String(row.protection_unit || '').trim());
+    const sourceReady = Boolean(String(row.source_url || '').trim());
+    const missing = [];
+    if (!summaryReady) missing.push('简介');
+    if (!historyReady) missing.push('历史渊源');
+    if (!featureReady) missing.push('技艺特征');
+    if (!keywordsReady) missing.push('关键词');
+    if (!protectionReady) missing.push('保护单位');
+    if (!sourceReady) missing.push('来源链接');
+    const imageCount = Number(row.image_count || 0);
+    const licensedImageCount = Number(row.licensed_image_count || 0);
+    const inheritorCount = Number(row.inheritor_count || 0);
+    if (!inheritorCount) missing.push('关联传承人');
+    if (!licensedImageCount) missing.push('授权图片');
+    const coreChecks = [summaryReady, historyReady, featureReady, keywordsReady, protectionReady, sourceReady];
+    const coreReady = coreChecks.filter(Boolean).length;
+    return {
+      ...row,
+      id: Number(row.id),
+      categoryName: row.category_name || '未分类',
+      regionLabel: row.region_name || '地区待补',
+      summaryReady,
+      historyReady,
+      featureReady,
+      keywordsReady,
+      protectionReady,
+      sourceReady,
+      complete: summaryReady && historyReady && featureReady,
+      contentMissing: !(summaryReady && historyReady && featureReady && keywordsReady && protectionReady),
+      completenessScore: Math.round((coreReady / coreChecks.length) * 100),
+      imageCount,
+      licensedImageCount,
+      inheritorCount,
+      missing,
+    };
+  });
+
+  const organizations = all(
+    `SELECT o.id, o.code, o.name, o.org_type, o.region_id, o.address, o.phone,
+            o.open_hours, o.source_url, o.cover_path, o.verified, o.status,
+            r.name AS region_name,
+            (SELECT COUNT(*) FROM attachment a
+              WHERE a.owner_type = 'organization' AND a.owner_id = o.id AND a.kind = 'image') AS image_count
+     FROM organization o LEFT JOIN region r ON r.id = o.region_id
+     WHERE o.status = 'published' ORDER BY o.id`,
+  ).map((row) => {
+    const missing = [];
+    if (!String(row.address || '').trim()) missing.push('地址');
+    if (!String(row.phone || '').trim()) missing.push('电话');
+    if (!String(row.open_hours || '').trim()) missing.push('开放时间');
+    if (!String(row.source_url || '').trim()) missing.push('来源链接');
+    if (!Number(row.verified)) missing.push('人工核实');
+    if (!String(row.cover_path || '').trim() || String(row.cover_path).startsWith('seed/')) missing.push('实景封面');
+    return {
+      ...row,
+      id: Number(row.id),
+      orgType: row.org_type || '未分类',
+      regionLabel: row.region_name || '地区待补',
+      imageCount: Number(row.image_count || 0),
+      missing,
+    };
+  });
+
+  const matchesKeyword = (item, fields) =>
+    !keyword || fields.some((value) => String(value || '').toLowerCase().includes(keyword));
+  const projectFiltered = projects
+    .filter((item) => {
+      if (focus === 'organization') return false;
+      if (!matchesKeyword(item, [item.name, item.code, item.categoryName, item.regionLabel])) return false;
+      if (focus === 'content') return item.contentMissing;
+      if (focus === 'source') return !item.sourceReady;
+      if (focus === 'image') return item.licensedImageCount === 0;
+      if (focus === 'inheritor') return item.inheritorCount === 0;
+      if (focus === 'complete') return item.complete;
+      return true;
+    })
+    .sort((a, b) => (focus === 'complete' ? b.completenessScore - a.completenessScore : a.completenessScore - b.completenessScore) || a.id - b.id);
+
+  const orgFiltered = organizations
+    .filter((item) => matchesKeyword(item, [item.name, item.orgType, item.regionLabel, item.address]))
+    .sort((a, b) => b.missing.length - a.missing.length || a.id - b.id);
+
+  const imageMetrics = get(
+    `SELECT COUNT(*) AS total,
+            SUM(CASE WHEN TRIM(COALESCE(license, '')) <> '' OR TRIM(COALESCE(authorized_at, '')) <> '' THEN 1 ELSE 0 END) AS licensed
+     FROM attachment WHERE kind = 'image'`,
+  ) || { total: 0, licensed: 0 };
+  const metrics = {
+    projectTotal: projects.length,
+    completeProjects: projects.filter((item) => item.complete).length,
+    basicProjects: projects.filter((item) => !item.complete).length,
+    missingHistory: projects.filter((item) => !item.historyReady).length,
+    missingSource: projects.filter((item) => !item.sourceReady).length,
+    missingProtection: projects.filter((item) => !item.protectionReady).length,
+    missingInheritor: projects.filter((item) => item.inheritorCount === 0).length,
+    imageTotal: Number(imageMetrics.total || 0),
+    licensedImages: Number(imageMetrics.licensed || 0),
+    unlicensedImages: Number(imageMetrics.total || 0) - Number(imageMetrics.licensed || 0),
+    organizationTotal: organizations.length,
+    verifiedOrganizations: organizations.filter((item) => Number(item.verified) === 1).length,
+    organizationMissingCover: organizations.filter((item) => item.missing.includes('实景封面')).length,
+  };
+  const pageSize = clamp(toInt(query.pageSize, 20), 5, 100);
+  const pageInfo = paginate(
+    focus === 'organization' ? orgFiltered.length : projectFiltered.length,
+    toInt(query.page, 1),
+    pageSize,
+  );
+  const source = focus === 'organization' ? orgFiltered : projectFiltered;
+  return {
+    focus,
+    keyword,
+    kind: focus === 'organization' ? 'organization' : 'project',
+    metrics,
+    items: source.slice(pageInfo.offset, pageInfo.offset + pageInfo.pageSize),
+    pageInfo,
     generatedAt: nowIso(),
   };
 }

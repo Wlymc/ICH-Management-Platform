@@ -192,6 +192,9 @@
 .meta-item dd { margin: 0; font-size: 14.5px; }
 .meta-item.is-wide { grid-column: 1 / -1; }
 .content-source { margin: 12px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.archive-banner { display: flex; gap: 10px; align-items: baseline; margin: 14px 0 0; padding: 13px 16px; border-left: 3px solid #b8872f; border-radius: 8px; background: #fff8e7; color: #725619; font-size: 13px; line-height: 1.7; }
+.archive-banner strong { flex: 0 0 auto; color: #6d4d13; }
+.chip-archive { background: #f4f0e7; border: 1px solid #d8cebb; color: #75664d; }
 
 .block { background: #fff; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 26px 28px; }
 .block .section-title { font-size: 20px; margin-bottom: 14px; }
@@ -305,6 +308,7 @@
 .ai-narration-result h4 { margin: 0 0 3px; color: #8e2f2a; font-family: var(--serif); font-size: 12px; font-weight: 500; }
 .ai-narration-result p { margin: 0; color: #655c52; font-size: 11.5px; line-height: 1.75; }
 .ai-narration-source { margin-top: 9px !important; color: #a09587 !important; font-size: 9.5px !important; }
+.ai-narration-notice { margin: 8px 0 0; color: #6f7454; font-size: 10.5px; line-height: 1.6; }
 .ai-narration-loading { color: #8e8172 !important; }
 .ai-thread {
   display: flex; flex-direction: column; gap: 10px;
@@ -365,7 +369,9 @@
 .ai-source { margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line); }
 .ai-source b { font-size: 12px; color: var(--ink-3); font-weight: 500; }
 .ai-source ul { list-style: none; margin: 7px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.ai-source li { font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.ai-source li { font-size: 13px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.ai-source-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ai-source-excerpt { margin: 0; padding-left: 2px; color: var(--ink-3); font-size: 11.5px; line-height: 1.65; }
 .ai-source-tag { background: #f3f0ea; border-radius: 4px; padding: 1px 7px; font-size: 11.5px; color: var(--ink-2); }
 .ai-source-verification {
   flex: 0 0 auto; padding: 1px 6px; border-radius: 4px; font-size: 10.5px;

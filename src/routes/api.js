@@ -19,6 +19,7 @@ import {
 import {
   addAttachment,
   bulkAction,
+  completenessReport,
   createRow,
   dashboardStats,
   deleteAttachment,
@@ -56,7 +57,7 @@ import {
   saveConfig,
   testConnection,
 } from '../ai.js';
-import { rebuildAndReport } from '../search.js';
+import { rebuildAndReport, rebuildSearchIndex } from '../search.js';
 import { checkRateLimit, pruneRateLimit } from '../ratelimit.js';
 import { decodeTextBuffer, h, longText, nowIso, safeFileName, text, toInt, token, uid } from '../util.js';
 import { parseCsv, rowsToObjects, toCsv } from '../report/csv.js';
@@ -275,6 +276,7 @@ async function handleImport(req, res, user, resourceKey) {
   }
   writeAudit(user, 'import', resource.key, null, `导入 ${resource.label}`, `成功 ${result.imported} 条，失败 ${result.failed.length} 条`, ip);
   invalidateDicts();
+  if (result.imported > 0) rebuildSearchIndex();
   return result;
 }
 
@@ -574,6 +576,16 @@ export async function handleApi(req, res, url, user) {
 
   if (pathname === '/api/stats/dashboard') {
     ok(res, dashboardStats());
+    return true;
+  }
+
+  if (pathname === '/api/completeness') {
+    requireRole(user, 'admin', '仅管理员可查看档案完整度');
+    if (method !== 'GET') {
+      fail(res, 405, '方法不允许');
+      return true;
+    }
+    ok(res, completenessReport(query));
     return true;
   }
 
