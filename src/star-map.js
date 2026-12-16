@@ -1,6 +1,7 @@
 import { all } from './db.js';
 import { dicts } from './dict.js';
 import { hashString, provincePoint, seededUnit, STAR_WORLD } from './region-geo.js';
+import { exploreScopeMeta, inheritorScopeWhere, normalizeExploreScope, projectScopeWhere } from './explore-scope.js';
 
 const CATEGORY_COLORS = {
   民间文学: '#7fa8d8',
@@ -71,14 +72,17 @@ function buildEdges(rows, nodesById) {
  * 生成门户星图数据。只读取已发布项目与已发布传承人；
  * 坐标是行政中心示意坐标，不是行政区划地图。
  */
-export function buildStarMapData() {
+export function buildStarMapData(scopeValue = 'official') {
+  const scope = normalizeExploreScope(scopeValue);
+  const scopeMeta = exploreScopeMeta(scope);
   const d = dicts();
   const categoryById = new Map(d.categories.map((item) => [Number(item.id), item]));
   const levelById = new Map(d.levels.map((item) => [Number(item.id), item]));
 
   const projectRows = all(
     `SELECT p.id, p.code, p.name, p.category_id, p.level_id, p.region_id,
-            p.published_year, p.batch, p.featured, p.keywords, p.summary, p.cover_path,
+            p.published_year, p.batch, p.featured, p.keywords, p.summary, p.cover_path, p.source_code,
+            CASE WHEN COALESCE(p.source_code, '') <> '' THEN 'official' ELSE 'example' END AS source_status,
             (SELECT COUNT(*) FROM attachment a
               WHERE a.owner_type = 'project' AND a.owner_id = p.id AND a.kind = 'image') AS image_count,
             (SELECT COUNT(*) FROM attachment a
@@ -88,16 +92,18 @@ export function buildStarMapData() {
             (SELECT COUNT(*) FROM attachment a
               WHERE a.owner_type = 'project' AND a.owner_id = p.id AND a.kind = 'document') AS document_count
      FROM project p
-     WHERE p.status = 'published'
+     WHERE p.status = 'published' AND ${projectScopeWhere(scope, 'p')}
      ORDER BY p.id`,
   );
 
   const inheritorRows = all(
-    `SELECT pi.project_id, i.id, i.code, i.name
+    `SELECT pi.project_id, i.id, i.code, i.name, i.source_url,
+            CASE WHEN COALESCE(i.source_url, '') <> '' THEN 'official' ELSE 'example' END AS source_status
      FROM project_inheritor pi
      JOIN project p ON p.id = pi.project_id
      JOIN inheritor i ON i.id = pi.inheritor_id
      WHERE p.status = 'published' AND i.status = 'published'
+       AND ${projectScopeWhere(scope, 'p')} AND ${inheritorScopeWhere(scope, 'i')}
      ORDER BY pi.project_id, i.name`,
   );
   const inheritorsByProject = buildInheritorMap(inheritorRows);
@@ -135,6 +141,8 @@ export function buildStarMapData() {
       year: row.published_year ? Number(row.published_year) : null,
       batch: row.batch || '',
       featured: Boolean(row.featured),
+      sourceStatus: row.source_status || 'example',
+      isCurated: Boolean(row.featured) && Boolean(row.source_code),
       keywords: row.keywords || '',
       summary: row.summary || '',
       coverPath: row.cover_path || '',
@@ -230,7 +238,10 @@ export function buildStarMapData() {
       minYear,
       maxYear,
       imageTotal: nodes.reduce((sum, node) => sum + node.imageCount, 0),
-      note: '星点位置为行政中心示意，未绘制行政边界；仅展示已发布内容。',
+      scope,
+      scopeLabel: scopeMeta.label,
+      scopeDescription: scopeMeta.description,
+      note: '星点位置为行政中心示意，未绘制行政边界；当前数据范围：' + scopeMeta.label + '。',
     },
   };
 }

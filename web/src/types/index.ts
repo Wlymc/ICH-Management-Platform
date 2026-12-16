@@ -210,6 +210,8 @@ export interface FilterOptions {
   regions: FilterOption[];
 }
 
+export type ExploreScope = 'official' | 'curated' | 'all';
+
 export interface StarNode {
   id: number;
   name: string;
@@ -224,6 +226,8 @@ export interface StarNode {
   y: number;
   radius: number;
   completeness: number;
+  sourceStatus: 'official' | 'example';
+  isCurated: boolean;
   missingInheritor: boolean;
   inheritorCount: number;
   summary: string;
@@ -255,6 +259,8 @@ export interface GraphNode {
   levelName?: string;
   regionLabel?: string;
   inheritorCount?: number;
+  sourceStatus?: 'official' | 'example';
+  isCurated?: boolean;
 }
 
 export interface GraphEdge {
@@ -262,9 +268,12 @@ export interface GraphEdge {
   source: string;
   target: string;
   type: string;
+  relationKind?: 'verified' | 'structured' | 'example' | 'curated';
+  relationLabel?: string;
 }
 
 export interface ExploreData {
+  scope: ExploreScope;
   star: {
     world: { width: number; height: number };
     categories: Array<{ id: number; name: string; code: string; color: string; total: number }>;
@@ -276,6 +285,9 @@ export interface ExploreData {
       missingInheritor: number;
       edgeTotal: number;
       imageTotal: number;
+      scope: ExploreScope;
+      scopeLabel: string;
+      scopeDescription: string;
     };
   };
   graph: {
@@ -287,6 +299,13 @@ export interface ExploreData {
       projectTotal: number;
       inheritorTotal: number;
       edgeTotal: number;
+      scope: ExploreScope;
+      scopeLabel: string;
+      scopeDescription: string;
+      verifiedRelationTotal: number;
+      structuredRelationTotal: number;
+      exampleRelationTotal: number;
+      curatedRelationTotal: number;
     };
   };
 }

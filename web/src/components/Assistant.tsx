@@ -120,7 +120,11 @@ function RecommendationLinks({ links }: { links: ChatLink[] }) {
       <b>继续探索</b>
       <div className="ai-links">
         {links.map((link) => (
-          <a className="ai-link" href={link.href} key={`${link.href}-${link.label}`}>
+          <a
+            className={`ai-link${link.href.startsWith('/explore') ? ' is-map' : ''}`}
+            href={link.href}
+            key={`${link.href}-${link.label}`}
+          >
             {link.label}
           </a>
         ))}

@@ -6,6 +6,7 @@ interface PersonSphereProps {
   selectedId?: string;
   query: string;
   onSelect: (person: GraphNode) => void;
+  onBlankClick?: () => void;
 }
 
 interface SpherePoint {
@@ -33,7 +34,7 @@ function personSearchText(person: GraphNode) {
   return `${person.label} ${person.levelName || ''} ${person.regionLabel || ''}`.toLocaleLowerCase('zh-CN');
 }
 
-export function PersonSphere({ people, selectedId = '', query, onSelect }: PersonSphereProps) {
+export function PersonSphere({ people, selectedId = '', query, onSelect, onBlankClick }: PersonSphereProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const frameRef = useRef(0);
   const rotationRef = useRef({ x: -0.16, y: 0.42 });
@@ -164,7 +165,9 @@ export function PersonSphere({ people, selectedId = '', query, onSelect }: Perso
         point.depth = position.depth;
         const selected = point.person.id === selectedId;
         const hovered = hoverRef.current?.person.id === point.person.id;
-        const alpha = (point.matched ? 0.24 + position.depth * 0.76 : 0.07) * (selected || hovered ? 1.2 : 1);
+        const isExample = point.person.sourceStatus === 'example';
+        const alpha = (point.matched ? 0.24 + position.depth * 0.76 : 0.07) *
+          (selected || hovered ? 1.2 : 1) * (isExample ? 0.52 : 1);
         context.save();
         context.globalAlpha = Math.min(1, alpha);
         if (selected || hovered) {
@@ -177,8 +180,17 @@ export function PersonSphere({ people, selectedId = '', query, onSelect }: Perso
           context.fill();
         }
         context.fillStyle = point.color;
+        const starRadius = Math.max(2.2, position.r * 1.18);
         context.beginPath();
-        context.arc(position.x, position.y, Math.max(1.8, position.r), 0, Math.PI * 2);
+        for (let spoke = 0; spoke < 8; spoke += 1) {
+          const angle = -Math.PI / 2 + (spoke * Math.PI) / 4;
+          const spokeRadius = spoke % 2 === 0 ? starRadius : starRadius * 0.42;
+          const px = position.x + Math.cos(angle) * spokeRadius;
+          const py = position.y + Math.sin(angle) * spokeRadius;
+          if (spoke === 0) context.moveTo(px, py);
+          else context.lineTo(px, py);
+        }
+        context.closePath();
         context.fill();
         if (selected || hovered) {
           context.strokeStyle = '#f1ddb0';
@@ -186,6 +198,14 @@ export function PersonSphere({ people, selectedId = '', query, onSelect }: Perso
           context.beginPath();
           context.arc(position.x, position.y, Math.max(1.8, position.r) + 4, 0, Math.PI * 2);
           context.stroke();
+        } else if (isExample) {
+          context.strokeStyle = 'rgba(234, 216, 176, 0.72)';
+          context.lineWidth = 1;
+          context.setLineDash([2, 2]);
+          context.beginPath();
+          context.arc(position.x, position.y, Math.max(1.8, position.r) + 3, 0, Math.PI * 2);
+          context.stroke();
+          context.setLineDash([]);
         }
         context.restore();
       }
@@ -193,14 +213,15 @@ export function PersonSphere({ people, selectedId = '', query, onSelect }: Perso
       const hovered = hoverRef.current;
       if (hovered) {
         context.save();
-        context.font = '12px KaiTi, STKaiti, "Kaiti SC", SimSun, serif';
+        context.font = '13px SimSun, "Songti SC", "Noto Serif SC", serif';
         context.textAlign = 'center';
         context.textBaseline = 'bottom';
         context.lineWidth = 3;
         context.strokeStyle = '#091721';
         context.fillStyle = '#f2dfb2';
-        context.strokeText(hovered.person.label, hovered.screenX, hovered.screenY - hovered.screenR - 5);
-        context.fillText(hovered.person.label, hovered.screenX, hovered.screenY - hovered.screenR - 5);
+        const hoverText = `${hovered.person.label}${hovered.person.levelName ? ` · ${hovered.person.levelName}` : ''}`;
+        context.strokeText(hoverText, hovered.screenX, hovered.screenY - hovered.screenR - 5);
+        context.fillText(hoverText, hovered.screenX, hovered.screenY - hovered.screenR - 5);
         context.restore();
       }
     };
@@ -282,6 +303,7 @@ export function PersonSphere({ people, selectedId = '', query, onSelect }: Perso
         if (drag && !drag.moved) {
           const point = hitTest(event.clientX, event.clientY);
           if (point) onSelect(point.person);
+          else onBlankClick?.();
         }
       }}
       onPointerCancel={() => {

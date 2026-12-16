@@ -6,6 +6,7 @@ import { clamp, paginate, toInt } from './util.js';
 import { buildKnowledgeGraphData } from './knowledge-graph.js';
 import { buildStarMapData } from './star-map.js';
 import { MODELS, modelsForProject, modelAssetUrl } from './model-assets.js';
+import { normalizeExploreScope } from './explore-scope.js';
 
 const PROJECT_SELECT = `SELECT t.*, c.name AS category_name, c.code AS category_code,
     c.summary AS category_summary, l.name AS level_name, r.name AS region_name,
@@ -555,8 +556,9 @@ export function publicModelGalleryData() {
   };
 }
 
-export function publicExploreData() {
-  return { star: buildStarMapData(), graph: buildKnowledgeGraphData() };
+export function publicExploreData(scopeValue = 'official') {
+  const scope = normalizeExploreScope(scopeValue);
+  return { scope, star: buildStarMapData(scope), graph: buildKnowledgeGraphData(scope) };
 }
 
 export function publicFilterOptions() {

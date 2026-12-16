@@ -716,14 +716,14 @@ function buildRelatedLinks(hits, context) {
   const links = [];
   const seen = new Set();
   const add = (href, label) => {
-    if (!href || seen.has(href) || links.length >= 4) return;
+    if (!href || seen.has(href) || links.length >= 6) return;
     seen.add(href);
     links.push({ href, label, detail: true });
   };
 
   if (context?.projectId) {
     const project = get(
-      `SELECT p.id, p.name, p.category_id, p.region_id, p.content_source,
+      `SELECT p.id, p.name, p.category_id, p.region_id, p.content_source, p.source_code,
               c.name AS category_name
        FROM project p
        LEFT JOIN heritage_category c ON c.id = p.category_id
@@ -734,6 +734,10 @@ function buildRelatedLinks(hits, context) {
       add(
         `/projects/${project.id}`,
         `${project.name} · 项目${['官方名录', '人工定稿'].includes(project.content_source) ? '' : '（待核实）'}`,
+      );
+      add(
+        `/explore?lens=region&project=${project.id}${project.source_code ? '' : '&scope=all'}`,
+        `${project.name} · 在地域星图看关系`,
       );
       all(
         `SELECT i.id, i.name FROM project_inheritor pi
@@ -761,12 +765,24 @@ function buildRelatedLinks(hits, context) {
 
   for (const hit of hits) {
     if (hit.type === 'project') {
+      const project = get('SELECT source_code FROM project WHERE id = ?', [hit.id]);
       add(
         `/projects/${hit.id}`,
         `${hit.title} · 相关项目${hit.verification === 'verified' ? '' : '（待核实）'}`,
       );
+      add(
+        `/explore?lens=region&project=${hit.id}${project?.source_code ? '' : '&scope=all'}`,
+        `${hit.title} · 去地域星图`,
+      );
     }
-    if (hit.type === 'inheritor') add(`/inheritors/${hit.id}`, `${hit.title} · 相关传承人`);
+    if (hit.type === 'inheritor') {
+      const person = get('SELECT source_url FROM inheritor WHERE id = ?', [hit.id]);
+      add(`/inheritors/${hit.id}`, `${hit.title} · 相关传承人`);
+      add(
+        `/explore?lens=person&inheritor=${hit.id}${person?.source_url ? '' : '&scope=all'}`,
+        `${hit.title} · 在人物星群查看`,
+      );
+    }
   }
   return links;
 }

@@ -1,6 +1,7 @@
 import type {
   ChatResponse,
   ExploreData,
+  ExploreScope,
   FilterOptions,
   HomeData,
   InheritorDetailData,
@@ -80,7 +81,8 @@ export const publicApi = {
     request<Paginated<Organization>>(`/organizations${queryParams(query)}`),
   visitGuide: () => request<VisitGuideData>('/visit'),
   organization: (id: number) => request<OrganizationDetailData>(`/organizations/${id}`),
-  explore: () => request<ExploreData>('/explore'),
+  explore: (scope: ExploreScope = 'official') =>
+    request<ExploreData>(`/explore?scope=${scope}`),
   chat: (body: {
     message: string;
     sessionId: string;

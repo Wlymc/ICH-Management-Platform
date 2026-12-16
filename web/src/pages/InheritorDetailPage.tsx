@@ -228,7 +228,7 @@ export default function InheritorDetailPage() {
             <p>从传承人出发，查看其关联项目、门类与地区在关系谱系中的位置。</p>
             <Link
               className="btn btn-ghost btn-block"
-              to={`/explore?lens=person&inheritor=${inheritor.id}`}
+              to={`/explore?lens=person&inheritor=${inheritor.id}${inheritor.sourceUrl ? '' : '&scope=all'}`}
             >
               查看关系谱系 →
             </Link>

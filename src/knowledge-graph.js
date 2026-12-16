@@ -1,6 +1,7 @@
 import { all } from './db.js';
 import { dicts } from './dict.js';
 import { hashString, seededUnit } from './region-geo.js';
+import { exploreScopeMeta, inheritorScopeWhere, normalizeExploreScope, projectScopeWhere } from './explore-scope.js';
 
 const COLORS = {
   民间文学: '#7fa8d8', 传统音乐: '#8fc4de', 传统舞蹈: '#d99ab6', 传统戏剧: '#d24b45',
@@ -21,7 +22,9 @@ function provinceOf(regionId, regions) {
   return null;
 }
 
-export function buildKnowledgeGraphData() {
+export function buildKnowledgeGraphData(scopeValue = 'official') {
+  const scope = normalizeExploreScope(scopeValue);
+  const scopeMeta = exploreScopeMeta(scope);
   const d = dicts();
   const categories = d.categories.map((item) => ({ ...item, color: COLORS[item.name] || '#b99a53' }));
   const categoryById = new Map(categories.map((item) => [Number(item.id), item]));
@@ -29,20 +32,27 @@ export function buildKnowledgeGraphData() {
 
   const projects = all(
     `SELECT p.id,p.code,p.name,p.category_id,p.level_id,p.region_id,p.published_year,
-            p.featured,p.summary,
+            p.featured,p.summary,p.source_code,p.source_url,
+            CASE WHEN COALESCE(p.source_code, '') <> '' THEN 'official' ELSE 'example' END AS source_status,
             (SELECT COUNT(*) FROM attachment a WHERE a.owner_type='project' AND a.owner_id=p.id AND a.kind='image') AS image_count
-     FROM project p WHERE p.status='published' ORDER BY p.category_id, p.id`,
+     FROM project p
+     WHERE p.status='published' AND ${projectScopeWhere(scope, 'p')}
+     ORDER BY p.category_id, p.id`,
   );
   const inheritors = all(
-    `SELECT i.id,i.code,i.name,i.level_id,i.region_id,i.ethnic
-     FROM inheritor i WHERE i.status='published' ORDER BY i.id`,
+    `SELECT i.id,i.code,i.name,i.level_id,i.region_id,i.ethnic,i.source_url,
+            CASE WHEN COALESCE(i.source_url, '') <> '' THEN 'official' ELSE 'example' END AS source_status
+     FROM inheritor i
+     WHERE i.status='published' AND ${inheritorScopeWhere(scope, 'i')}
+     ORDER BY i.id`,
   );
   const relations = all(
     `SELECT pi.project_id, i.id, i.name
      FROM project_inheritor pi
      JOIN project p ON p.id=pi.project_id
      JOIN inheritor i ON i.id=pi.inheritor_id
-     WHERE p.status='published' AND i.status='published'`,
+     WHERE p.status='published' AND i.status='published'
+       AND ${projectScopeWhere(scope, 'p')} AND ${inheritorScopeWhere(scope, 'i')}`,
   );
   const multiRegions = all('SELECT project_id, region_id FROM project_region');
   const knowledgeRows = all(
@@ -123,6 +133,9 @@ export function buildKnowledgeGraphData() {
       provinceIds: [...provinceIds],
       year: project.published_year ? Number(project.published_year) : null,
       featured: Boolean(project.featured),
+      sourceStatus: project.source_status || 'example',
+      sourceUrl: project.source_url || '',
+      isCurated: Boolean(project.featured) && Boolean(project.source_code),
       summary: project.summary || '',
       imageCount: Number(project.image_count || 0),
       inheritors: inheritorsByProject.get(Number(project.id)) || [],
@@ -174,6 +187,7 @@ export function buildKnowledgeGraphData() {
       levelName: level?.name || '未定级',
       regionLabel: person.region_id ? d.regionLabel(person.region_id) : '地区待补',
       ethnic: person.ethnic || '',
+      sourceStatus: person.source_status || 'example',
       projectIds: projectsByInheritor.get(Number(person.id)) || [],
       x: baseX + Math.cos(angle) * radius,
       y: baseY + Math.sin(angle) * radius * 0.8,
@@ -227,21 +241,53 @@ export function buildKnowledgeGraphData() {
 
   for (const project of projectNodes.values()) {
     const category = categoryNodes.get(project.categoryId);
-    if (category) edges.push({ id: `pc:${project.id}:${category.id}`, source: project.id, target: category.id, type: 'category' });
+    if (category) {
+      edges.push({
+        id: `pc:${project.id}:${category.id}`,
+        source: project.id,
+        target: category.id,
+        type: 'category',
+        relationKind: 'structured',
+        relationLabel: '门类归类',
+      });
+    }
     for (const person of project.inheritors) {
-      if (inheritorNodes.has(person.id)) {
-        edges.push({ id: `pi:${project.id}:${person.id}`, source: project.id, target: `i:${person.id}`, type: 'inheritance' });
+      const personNode = inheritorNodes.get(person.id);
+      if (personNode) {
+        const verified = project.sourceStatus === 'official' && personNode.sourceStatus === 'official';
+        edges.push({
+          id: `pi:${project.id}:${person.id}`,
+          source: project.id,
+          target: `i:${person.id}`,
+          type: 'inheritance',
+          relationKind: verified ? 'verified' : 'example',
+          relationLabel: verified ? '官方项目—传承人关联' : '平台示例关联',
+        });
       }
     }
     for (const regionId of project.provinceIds) {
       if (regionNodes.has(regionId)) {
-        edges.push({ id: `pr:${project.id}:${regionId}`, source: project.id, target: `r:${regionId}`, type: 'region' });
+        edges.push({
+          id: `pr:${project.id}:${regionId}`,
+          source: project.id,
+          target: `r:${regionId}`,
+          type: 'region',
+          relationKind: 'structured',
+          relationLabel: '申报地区归类',
+        });
       }
     }
   }
   for (const entry of knowledgeRows) {
     if (entry.project_id && projectNodes.has(Number(entry.project_id))) {
-      edges.push({ id: `pk:${entry.project_id}:${entry.id}`, source: `p:${entry.project_id}`, target: `k:${entry.id}`, type: 'knowledge' });
+      edges.push({
+        id: `pk:${entry.project_id}:${entry.id}`,
+        source: `p:${entry.project_id}`,
+        target: `k:${entry.id}`,
+        type: 'knowledge',
+        relationKind: 'curated',
+        relationLabel: '人工知识条目',
+      });
     }
   }
 
@@ -263,7 +309,14 @@ export function buildKnowledgeGraphData() {
       inheritorTotal: inheritorNodes.size,
       regionTotal: regionNodes.size,
       knowledgeTotal: knowledgeNodes.size,
-      note: '图谱只展示已发布项目与已发布传承人；关系来自档案中的类别、省份与项目—传承人关联。',
+      scope,
+      scopeLabel: scopeMeta.label,
+      scopeDescription: scopeMeta.description,
+      verifiedRelationTotal: edges.filter((edge) => edge.relationKind === 'verified').length,
+      structuredRelationTotal: edges.filter((edge) => edge.relationKind === 'structured').length,
+      exampleRelationTotal: edges.filter((edge) => edge.relationKind === 'example').length,
+      curatedRelationTotal: edges.filter((edge) => edge.relationKind === 'curated').length,
+      note: '图谱只展示当前数据范围内已发布内容；结构关系代表门类/地区归类，官方人物关联与示例关系分开统计。',
     },
   };
 }

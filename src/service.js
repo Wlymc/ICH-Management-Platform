@@ -583,7 +583,7 @@ export function completenessReport(query = {}) {
   const focus = allowedFocus.includes(String(query.focus || '')) ? String(query.focus) : 'all';
   const keyword = text(query.q, 80).toLowerCase();
   const projects = all(
-    `SELECT p.id, p.code, p.name, p.status, p.summary, p.history, p.feature, p.keywords,
+    `SELECT p.id, p.code, p.source_code, p.name, p.status, p.summary, p.history, p.feature, p.keywords,
             p.protection_unit, p.source_url, p.content_source, p.updated_at,
             c.name AS category_name, r.name AS region_name,
             (SELECT COUNT(*) FROM attachment a
@@ -706,7 +706,7 @@ export function completenessReport(query = {}) {
     verifiedOrganizations: organizations.filter((item) => Number(item.verified) === 1).length,
     organizationMissingCover: organizations.filter((item) => item.missing.includes('实景封面')).length,
   };
-  const pageSize = clamp(toInt(query.pageSize, 20), 5, 100);
+  const pageSize = clamp(toInt(query.pageSize, 20), 5, 500);
   const pageInfo = paginate(
     focus === 'organization' ? orgFiltered.length : projectFiltered.length,
     toInt(query.page, 1),

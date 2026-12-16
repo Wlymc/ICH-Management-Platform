@@ -199,7 +199,7 @@ export default function ProjectDetailPage() {
           <div className="side-card star-locate-card">
             <h3>从关系里看</h3>
             <p>把项目放回门类、地区与传承人之间观察它的文化位置。</p>
-            <Link className="btn btn-primary" to={`/explore?lens=project&project=${project.id}`}>
+            <Link className="btn btn-primary" to={`/explore?lens=project&project=${project.id}${project.sourceCode ? '' : '&scope=all'}`}>
               打开星图
             </Link>
           </div>

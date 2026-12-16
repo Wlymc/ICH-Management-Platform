@@ -58,6 +58,7 @@ import {
   testConnection,
 } from '../ai.js';
 import { rebuildAndReport, rebuildSearchIndex } from '../search.js';
+import { getAiEvalReport } from '../ai-eval-report.js';
 import { checkRateLimit, pruneRateLimit } from '../ratelimit.js';
 import { decodeTextBuffer, h, longText, nowIso, safeFileName, text, toInt, token, uid } from '../util.js';
 import { parseCsv, rowsToObjects, toCsv } from '../report/csv.js';
@@ -455,7 +456,7 @@ export async function handleApi(req, res, url, user) {
       return true;
     }
     if (pathname === '/api/public/explore') {
-      ok(res, publicExploreData());
+      ok(res, publicExploreData(query.scope));
       return true;
     }
   }
@@ -529,7 +530,7 @@ export async function handleApi(req, res, url, user) {
       fail(res, 405, '方法不允许');
       return true;
     }
-    ok(res, buildStarMapData());
+    ok(res, buildStarMapData(query.scope));
     return true;
   }
 
@@ -538,7 +539,7 @@ export async function handleApi(req, res, url, user) {
       fail(res, 405, '方法不允许');
       return true;
     }
-    ok(res, buildKnowledgeGraphData());
+    ok(res, buildKnowledgeGraphData(query.scope));
     return true;
   }
 
@@ -547,7 +548,7 @@ export async function handleApi(req, res, url, user) {
       fail(res, 405, '方法不允许');
       return true;
     }
-    ok(res, { star: buildStarMapData(), graph: buildKnowledgeGraphData() });
+    ok(res, { ...publicExploreData(query.scope) });
     return true;
   }
 
@@ -685,6 +686,56 @@ export async function handleApi(req, res, url, user) {
       return true;
     }
     fail(res, 405, '方法不允许');
+    return true;
+  }
+
+  // 档案完整度治理清单（当前筛选条件）
+  if (pathname === '/api/export/completeness.csv') {
+    requireRole(user, 'admin', '仅管理员可导出档案完整度清单');
+    if (method !== 'GET' && method !== 'HEAD') {
+      fail(res, 405, '方法不允许');
+      return true;
+    }
+    const report = completenessReport({ ...query, page: 1, pageSize: 500 });
+    const header = report.kind === 'organization'
+      ? ['机构编号', '机构名称', '机构类型', '地区', '地址', '电话', '开放时间', '来源链接', '图片数量', '缺失项']
+      : ['项目ID', '内部编号', '官方编号', '项目名称', '类别', '地区', '完整度', '缺失项', '图片总数', '授权图片数', '关联传承人数', '内容来源', '更新时间'];
+    const rows = report.kind === 'organization'
+      ? report.items.map((item) => [
+          item.code || '',
+          item.name || '',
+          item.orgType || '',
+          item.regionLabel || '',
+          item.address || '',
+          item.phone || '',
+          item.open_hours || '',
+          item.source_url || '',
+          item.imageCount || 0,
+          item.missing.join('、') || '齐全',
+        ])
+      : report.items.map((item) => [
+          item.id,
+          item.code || '',
+          item.source_code || '',
+          item.name || '',
+          item.categoryName || '',
+          item.regionLabel || '',
+          `${item.completenessScore}%`,
+          item.missing.join('、') || '齐全',
+          item.imageCount || 0,
+          item.licensedImageCount || 0,
+          item.inheritorCount || 0,
+          item.content_source || '',
+          item.updated_at || '',
+        ]);
+    const csv = toCsv([header, ...rows]);
+    const label = report.kind === 'organization' ? '探访机构完整度清单' : '项目档案完整度清单';
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${label}_${nowIso().slice(0, 10)}.csv`)}`,
+      'Cache-Control': 'no-store',
+    });
+    res.end(method === 'HEAD' ? undefined : csv);
     return true;
   }
 
@@ -869,6 +920,16 @@ export async function handleApi(req, res, url, user) {
     const result = await testConnection();
     writeAudit(user, 'ai', 'ai_config', null, 'AI 连通性测试', result.ok ? `成功（${result.model}）` : `失败：${result.error}`, ip);
     ok(res, result);
+    return true;
+  }
+
+  if (pathname === '/api/ai/eval') {
+    requireRole(user, 'admin', '仅管理员可查看 AI 评测报告');
+    if (method !== 'GET') {
+      fail(res, 405, '方法不允许');
+      return true;
+    }
+    ok(res, getAiEvalReport());
     return true;
   }
 

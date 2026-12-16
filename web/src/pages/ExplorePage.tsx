@@ -5,7 +5,7 @@ import { publicApi } from '../api/client';
 import { ErrorState, LoadingState } from '../components/common';
 import { PersonSphere } from '../components/PersonSphere';
 import { usePageMeta } from '../hooks/usePageMeta';
-import type { ExploreData, GraphNode, StarNode, StarProvince } from '../types';
+import type { ExploreData, ExploreScope, GraphNode, StarNode, StarProvince } from '../types';
 
 type Lens = 'region' | 'project' | 'person';
 type Selection =
@@ -13,6 +13,23 @@ type Selection =
   | { kind: 'province'; node: StarProvince }
   | { kind: 'graph'; node: GraphNode }
   | null;
+
+type HoverInfo = {
+  x: number;
+  y: number;
+  title: string;
+  meta: string;
+  tone: 'project' | 'place' | 'person';
+};
+
+type SearchSuggestion = {
+  key: string;
+  label: string;
+  meta: string;
+  lens: Lens;
+};
+
+const GUIDE_KEY = 'ich.explore.guide.v1';
 
 const LENS_COPY: Record<
   Lens,
@@ -185,6 +202,9 @@ export default function ExplorePage() {
   const [params, setParams] = useSearchParams();
   const initialLens = params.get('lens');
   const lens: Lens = initialLens === 'project' || initialLens === 'person' ? initialLens : 'region';
+  const scopeParam = params.get('scope');
+  const scope: ExploreScope =
+    scopeParam === 'all' || scopeParam === 'curated' ? scopeParam : 'official';
   const [keyword, setKeyword] = useState('');
   const deferredKeyword = useDeferredValue(keyword.trim().toLocaleLowerCase('zh-CN'));
   const [zoom, setZoom] = useState(1);
@@ -193,6 +213,21 @@ export default function ExplorePage() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [quickFilter, setQuickFilter] = useState('all');
   const [activeCategoryId, setActiveCategoryId] = useState('');
+  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [showGuide, setShowGuide] = useState(() => {
+    try {
+      return !sessionStorage.getItem(GUIDE_KEY);
+    } catch {
+      return true;
+    }
+  });
+  const [resetNotice, setResetNotice] = useState(false);
+  const [activeRoute, setActiveRoute] = useState('');
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const suppressCloseRef = useRef(false);
+  const resetNoticeTimerRef = useRef(0);
+  const routeTimersRef = useRef<number[]>([]);
   const dragRef = useRef<{
     pointerId: number;
     clientX: number;
@@ -200,12 +235,16 @@ export default function ExplorePage() {
     panX: number;
     panY: number;
     width: number;
+    moved: boolean;
   } | null>(null);
   const viewAnimationRef = useRef(0);
   const viewFallbackRef = useRef(0);
   const zoomRef = useRef(1);
   const panRef = useRef({ x: 0, y: 0 });
-  const query = useQuery({ queryKey: ['explore'], queryFn: publicApi.explore });
+  const query = useQuery({
+    queryKey: ['explore', scope],
+    queryFn: () => publicApi.explore(scope),
+  });
 
   usePageMeta({
     title: '非遗探索',
@@ -217,9 +256,34 @@ export default function ExplorePage() {
     () => () => {
       cancelAnimationFrame(viewAnimationRef.current);
       window.clearTimeout(viewFallbackRef.current);
+      window.clearTimeout(resetNoticeTimerRef.current);
+      routeTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      routeTimersRef.current = [];
     },
     [],
   );
+
+  const dismissGuide = () => {
+    setShowGuide(false);
+    try {
+      sessionStorage.setItem(GUIDE_KEY, '1');
+    } catch {
+      /* storage is optional */
+    }
+  };
+
+  useEffect(() => {
+    if (!showGuide) return undefined;
+    const timer = window.setTimeout(() => {
+      setShowGuide(false);
+      try {
+        sessionStorage.setItem(GUIDE_KEY, '1');
+      } catch {
+        /* storage is optional */
+      }
+    }, 5200);
+    return () => window.clearTimeout(timer);
+  }, [showGuide]);
 
   useEffect(() => {
     zoomRef.current = zoom;
@@ -347,6 +411,53 @@ export default function ExplorePage() {
       });
   }, [deferredKeyword, query.data, quickFilter]);
 
+  const searchSuggestions = useMemo<SearchSuggestion[]>(() => {
+    if (!query.data || !deferredKeyword) return [];
+    const seen = new Set<string>();
+    const result: SearchSuggestion[] = [];
+    const add = (item: SearchSuggestion) => {
+      const key = `${item.lens}:${item.label}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      result.push(item);
+    };
+    for (const node of query.data.star.nodes) {
+      if (node.name.toLocaleLowerCase('zh-CN').includes(deferredKeyword)) {
+        add({
+          key: `project:${node.id}`,
+          label: node.name,
+          meta: `项目 · ${node.level} · ${node.category}`,
+          lens: 'project',
+        });
+      }
+    }
+    for (const node of query.data.graph.nodes.filter((item) => item.kind === 'inheritor')) {
+      if (
+        `${node.label} ${node.levelName || ''} ${node.regionLabel || ''}`
+          .toLocaleLowerCase('zh-CN')
+          .includes(deferredKeyword)
+      ) {
+        add({
+          key: node.id,
+          label: node.label,
+          meta: `传承人 · ${node.levelName || '名录级别待补'} · ${node.regionLabel || '地区待补'}`,
+          lens: 'person',
+        });
+      }
+    }
+    for (const province of query.data.star.provinces) {
+      if (province.name.toLocaleLowerCase('zh-CN').includes(deferredKeyword)) {
+        add({
+          key: `region:${province.name}`,
+          label: province.name,
+          meta: `地区 · ${province.count} 个官方项目`,
+          lens: 'region',
+        });
+      }
+    }
+    return result.slice(0, 8);
+  }, [deferredKeyword, query.data]);
+
   if (query.isPending) return <LoadingState label="正在展开非遗星图…" />;
   if (query.isError) return <ErrorState error={query.error} />;
 
@@ -367,13 +478,24 @@ export default function ExplorePage() {
       ? star.nodes.find((node) => String(node.id) === selectedGraph.id.replace(/^p:/, ''))
       : null;
   const drawerProject = selectedProject || selectedGraphProject;
-  const selectedPersonProjects =
+  const selectedPersonEdges =
     selectedGraph?.kind === 'inheritor'
-      ? graph.edges
-          .filter((edge) => edge.type === 'inheritance' && edge.target === selectedGraph.id)
-          .map((edge) => graphById.get(edge.source))
-          .filter((node): node is GraphNode => Boolean(node))
+      ? graph.edges.filter(
+          (edge) => edge.type === 'inheritance' && edge.target === selectedGraph.id,
+        )
       : [];
+  const selectedPersonProjects = selectedPersonEdges
+    .map((edge) => graphById.get(edge.source))
+    .filter((node): node is GraphNode => Boolean(node));
+  const selectedPersonVerified = selectedPersonEdges.filter(
+    (edge) => edge.relationKind === 'verified',
+  ).length;
+  const selectedPersonExample = selectedPersonEdges.filter(
+    (edge) => edge.relationKind === 'example',
+  ).length;
+  const selectedPersonProvince = selectedPersonProjects.length
+    ? star.nodes.find((node) => `p:${node.id}` === selectedPersonProjects[0].id)?.province || ''
+    : '';
   const selectedCategoryProjects =
     selectedGraph?.kind === 'category'
       ? star.nodes.filter((node) => node.category === selectedGraph.label)
@@ -392,6 +514,9 @@ export default function ExplorePage() {
     ? star.nodes.filter((node) => node.province === selectedProvince.name).slice(0, 6)
     : [];
   const missingProject = star.nodes.find((node) => node.missingInheritor);
+  const showRegionProjects = lens === 'region' && zoom >= 1.22;
+  const showProjectStars =
+    lens === 'project' && (Boolean(activeCategoryId) || zoom >= 1.25);
 
   const animateView = (
     nextZoom: number,
@@ -467,6 +592,7 @@ export default function ExplorePage() {
       panX: pan.x,
       panY: pan.y,
       width: rect.width,
+      moved: false,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -549,9 +675,160 @@ export default function ExplorePage() {
     animateView(1, { x: 0, y: 0 }, 260);
   };
 
+  const showHover = (
+    event: React.MouseEvent<SVGGElement>,
+    title: string,
+    meta: string,
+    tone: HoverInfo['tone'],
+  ) => {
+    const rect = shellRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setHoverInfo({
+      x: Math.min(Math.max(12, event.clientX - rect.left + 14), rect.width - 220),
+      y: Math.max(12, event.clientY - rect.top - 12),
+      title,
+      meta,
+      tone,
+    });
+  };
+
+  const clearHover = () => setHoverInfo(null);
+
+  const chooseSuggestion = (item: SearchSuggestion) => {
+    const nextParams = new URLSearchParams(params);
+    nextParams.set('lens', item.lens);
+    nextParams.delete('project');
+    nextParams.delete('inheritor');
+    setParams(nextParams, { replace: true });
+    setKeyword(item.label);
+    setSearchFocused(false);
+    setSelection(null);
+    setPanelOpen(true);
+    setQuickFilter('all');
+    setActiveCategoryId('');
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  const jumpToRegionByName = (name: string) => {
+    const province = star.provinces.find((item) => item.name === name);
+    if (!province) return;
+    setLens('region');
+    setKeyword(province.name);
+    setSelection({ kind: 'province', node: province });
+    setPanelOpen(true);
+    setQuickFilter('all');
+    setZoom(1.85);
+    setPan({
+      x:
+        province.x -
+        star.world.width / 2 -
+        (window.innerWidth > 900 ? star.world.width * 0.07 : 0),
+      y: province.y - star.world.height / 2,
+    });
+  };
+
+  const clearRouteTimers = () => {
+    routeTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    routeTimersRef.current = [];
+  };
+
+  const startCuratedRoute = (key: string) => {
+    clearRouteTimers();
+    setActiveRoute(key);
+    setHoverInfo(null);
+    if (key === 'jiangsu') {
+      setLens('region');
+      setKeyword('江苏省');
+      setSelection(null);
+      setQuickFilter('all');
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      const province = star.provinces.find((item) => item.name === '江苏省');
+      if (province) {
+        routeTimersRef.current.push(
+          window.setTimeout(() => {
+            setSelection({ kind: 'province', node: province });
+            setPanelOpen(true);
+            setZoom(1.85);
+            setPan({
+              x:
+                province.x -
+                star.world.width / 2 -
+                (window.innerWidth > 900 ? star.world.width * 0.07 : 0),
+              y: province.y - star.world.height / 2,
+            });
+          }, 420),
+        );
+        const project = star.nodes.find(
+          (node) => node.province === '江苏省' && !node.missingInheritor,
+        );
+        if (project) {
+          routeTimersRef.current.push(
+            window.setTimeout(() => {
+              setSelection({ kind: 'project', node: project });
+              setPanelOpen(true);
+            }, 1320),
+          );
+        }
+      }
+    } else if (key === 'gap') {
+      setLens('region');
+      setKeyword(missingProject?.name || '');
+      setQuickFilter('all');
+      if (missingProject) {
+        const position = regionProjectPositions.get(missingProject.id) || missingProject;
+        setSelection({ kind: 'project', node: missingProject });
+        setPanelOpen(true);
+        setZoom(1.55);
+        setPan({
+          x:
+            position.x -
+            star.world.width / 2 -
+            (window.innerWidth > 900 ? star.world.width * 0.07 : 0),
+          y: position.y - star.world.height / 2,
+        });
+      }
+    } else if (key === 'person') {
+      setLens('person');
+      setKeyword('');
+      setQuickFilter('all');
+      const person = graph.nodes.find(
+        (node) => node.kind === 'inheritor' && node.sourceStatus !== 'example',
+      );
+      if (person) {
+        routeTimersRef.current.push(
+          window.setTimeout(() => {
+            jumpToPerson(Number(person.id.replace(/^i:/, '')));
+          }, 520),
+        );
+      }
+    }
+    routeTimersRef.current.push(
+      window.setTimeout(() => setActiveRoute(''), 3200),
+    );
+  };
+
+  const resetExplorer = () => {
+    clearRouteTimers();
+    setActiveRoute('');
+    setKeyword('');
+    setQuickFilter('all');
+    setActiveCategoryId('');
+    setSelection(null);
+    setPanelOpen(true);
+    resetView();
+    setResetNotice(true);
+    window.clearTimeout(resetNoticeTimerRef.current);
+    resetNoticeTimerRef.current = window.setTimeout(() => setResetNotice(false), 1500);
+  };
+
   const moveDrag = (event: React.PointerEvent<SVGSVGElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) > 3) {
+      drag.moved = true;
+    }
     const scale = world.width / Math.max(drag.width, 1) / zoom;
     setPan({
       x: drag.panX - (event.clientX - drag.clientX) * scale,
@@ -567,7 +844,7 @@ export default function ExplorePage() {
             <p className="explore-eyebrow">非遗数字探索 · 星群卷</p>
             <h1>从一方水土，读懂一门手艺</h1>
             <p className="explore-subtitle">
-              在地域、项目与人物之间穿行。星点不只是记录，也能读出档案完整度、名录批次与彼此关系。
+              在地域、项目与人物之间穿行。先看有关键来源的官方数据，再按需展开教学示例。
             </p>
             <div className="explore-meta-line">
               <span>
@@ -580,8 +857,13 @@ export default function ExplorePage() {
                 <b>{graph.meta.inheritorTotal}</b> 位传承人
               </span>
               <span>
-                <b>{graph.meta.edgeTotal}</b> 条关系
+                <b>{graph.meta.verifiedRelationTotal}</b> 条官方人物关联
               </span>
+              {graph.meta.exampleRelationTotal ? (
+                <span>
+                  <b>{graph.meta.exampleRelationTotal}</b> 条示例关联
+                </span>
+              ) : null}
             </div>
           </div>
           <div className="explore-seal" aria-hidden="true">
@@ -619,16 +901,39 @@ export default function ExplorePage() {
         </nav>
 
         <section className="explore-toolbar" aria-label="探索工具">
-          <label className="explore-search">
-            <span>寻迹</span>
-            <input
-              type="search"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="搜索项目、传承人、门类、地区"
-              autoComplete="off"
-            />
-          </label>
+          <div className="explore-search-wrap">
+            <label className="explore-search">
+              <span>寻迹</span>
+              <input
+                type="search"
+                value={keyword}
+                onChange={(event) => {
+                  setKeyword(event.target.value);
+                  setSearchFocused(true);
+                }}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => window.setTimeout(() => setSearchFocused(false), 120)}
+                placeholder="搜索项目、传承人、门类、地区"
+                autoComplete="off"
+              />
+            </label>
+            {searchFocused && deferredKeyword && searchSuggestions.length ? (
+              <div className="explore-suggestions" role="listbox" aria-label="搜索联想">
+                {searchSuggestions.map((item) => (
+                  <button
+                    type="button"
+                    role="option"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => chooseSuggestion(item)}
+                    key={item.key}
+                  >
+                    <strong>{item.label}</strong>
+                    <small>{item.meta}</small>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <div className="explore-quick">
             {lens === 'region' ? (
               <>
@@ -744,13 +1049,11 @@ export default function ExplorePage() {
           </div>
           <button
             type="button"
-            className="explore-reset"
-            onClick={() => {
-              setKeyword('');
-              resetView();
-            }}
+            className={`explore-reset${resetNotice ? ' is-done' : ''}`}
+            onClick={resetExplorer}
+            aria-live="polite"
           >
-            重置
+            {resetNotice ? '已重置' : '重置'}
           </button>
         </section>
 
@@ -833,6 +1136,7 @@ export default function ExplorePage() {
             </div>
 
             <div
+              ref={shellRef}
               className={`star-shell ${
                 lens === 'person'
                   ? 'is-person'
@@ -840,6 +1144,12 @@ export default function ExplorePage() {
                     ? 'is-region-3d'
                     : 'is-project-3d'
               }`}
+              onClick={(event) => {
+                if (lens === 'person' || suppressCloseRef.current) return;
+                const target = event.target as Element;
+                if (target.closest('button, a, .star-entity, .star-hub')) return;
+                setPanelOpen(false);
+              }}
             >
               {lens === 'person' ? (
                 <PersonSphere
@@ -847,17 +1157,22 @@ export default function ExplorePage() {
                   selectedId={personFocusId}
                   query={deferredKeyword}
                   onSelect={openGraphNode}
+                  onBlankClick={() => setPanelOpen(false)}
                 />
               ) : (
                 <svg
                   className="star-svg"
                   viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`}
                   role="img"
-                  aria-label={`${copy.title}，${lens === 'region' ? visibleProjects.length : decagonLayout.projects.length} 个可见节点`}
+                  aria-label={`${copy.title}，${lens === 'region' ? (showRegionProjects ? visibleProjects.length : visibleProvinces.length) : lens === 'project' ? (showProjectStars ? decagonLayout.projects.length : decagonLayout.categories.length) : personNodes.length} 个可见节点`}
                   onPointerDown={beginDrag}
                   onPointerMove={moveDrag}
                   onPointerUp={() => {
+                    suppressCloseRef.current = Boolean(dragRef.current?.moved);
                     dragRef.current = null;
+                    window.setTimeout(() => {
+                      suppressCloseRef.current = false;
+                    }, 0);
                   }}
                   onPointerCancel={() => {
                     dragRef.current = null;
@@ -904,6 +1219,7 @@ export default function ExplorePage() {
                         />
                       ))}
                     </g>
+                    {showRegionProjects ? (
                     <g>
                       {visibleProjects.map((node) => {
                         const province = star.provinces.find((item) => item.name === node.province);
@@ -921,6 +1237,7 @@ export default function ExplorePage() {
                         );
                       })}
                     </g>
+                    ) : null}
                     <g>
                       {visibleProvinces.map((province) => (
                         <g
@@ -928,6 +1245,23 @@ export default function ExplorePage() {
                           role="button"
                           tabIndex={0}
                           onClick={() => focusProvince(province)}
+                          onMouseEnter={(event) =>
+                            showHover(
+                              event,
+                              province.name,
+                              `${province.count} 个项目 · ${province.categories.length} 个门类`,
+                              'place',
+                            )
+                          }
+                          onMouseMove={(event) =>
+                            showHover(
+                              event,
+                              province.name,
+                              `${province.count} 个项目 · ${province.categories.length} 个门类`,
+                              'place',
+                            )
+                          }
+                          onMouseLeave={clearHover}
                           onKeyDown={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') {
                               focusProvince(province);
@@ -955,14 +1289,12 @@ export default function ExplorePage() {
                             cy={province.y}
                             r={province.count >= 15 ? 24 : 19}
                           />
-                          <rect
+                          <circle
                             className="star-hub-core"
-                            x={province.x - 4}
-                            y={province.y - 4}
-                            width="8"
-                            height="8"
+                            cx={province.x}
+                            cy={province.y}
+                            r="5.2"
                             fill="#d9bd76"
-                            transform={`rotate(45 ${province.x} ${province.y})`}
                           />
                           <rect
                             className="star-hub-label-bg"
@@ -981,6 +1313,7 @@ export default function ExplorePage() {
                         </g>
                       ))}
                     </g>
+                    {showRegionProjects ? (
                     <g>
                       {visibleProjects.map((node) => {
                         const active = selectedProject?.id === node.id;
@@ -988,12 +1321,19 @@ export default function ExplorePage() {
                         const position = regionProjectPositions.get(node.id) || node;
                         return (
                           <g
-                            className={`star-entity${active ? ' is-selected' : ''}`}
+                            className={`star-entity${active ? ' is-selected' : ''}${node.sourceStatus === 'example' ? ' is-example' : ''}`}
                             role="button"
                             tabIndex={0}
                             onClick={() => {
                               openProject(node);
                             }}
+                            onMouseEnter={(event) =>
+                              showHover(event, node.name, `${node.level} · ${node.category}`, 'project')
+                            }
+                            onMouseMove={(event) =>
+                              showHover(event, node.name, `${node.level} · ${node.category}`, 'project')
+                            }
+                            onMouseLeave={clearHover}
                             onKeyDown={(event) => {
                               if (event.key === 'Enter' || event.key === ' ') {
                                 openProject(node);
@@ -1015,11 +1355,13 @@ export default function ExplorePage() {
                               r={node.radius * 2.4}
                               fill={node.color}
                             />
-                            <circle
+                            <rect
                               className="entity-body"
-                              cx={position.x}
-                              cy={position.y}
-                              r={node.radius}
+                              x={position.x - node.radius}
+                              y={position.y - node.radius}
+                              width={node.radius * 2}
+                              height={node.radius * 2}
+                              rx={Math.max(1.3, node.radius * 0.35)}
                               fill={node.color}
                             />
                             <circle
@@ -1058,6 +1400,7 @@ export default function ExplorePage() {
                         );
                       })}
                     </g>
+                    ) : null}
                   </>
                 ) : (
                   <>
@@ -1112,6 +1455,7 @@ export default function ExplorePage() {
                         十类非遗项目
                       </text>
                     </g>
+                    {showProjectStars ? (
                     <g className="decagon-project-links" aria-hidden="true">
                       {decagonLayout.projects.map((project) => {
                         const category = decagonCategoryByName.get(project.categoryName || '');
@@ -1128,6 +1472,8 @@ export default function ExplorePage() {
                         );
                       })}
                     </g>
+                    ) : null}
+                    {showProjectStars ? (
                     <g>
                       {decagonLayout.projects.map((project) => {
                         const active = selectedGraph?.id === project.id;
@@ -1135,10 +1481,27 @@ export default function ExplorePage() {
                         const radius = project.levelName === '国家级' ? 6.6 : 5.2;
                         return (
                           <g
-                            className={`star-entity decagon-project${active ? ' is-selected' : ''}`}
+                            className={`star-entity decagon-project${active ? ' is-selected' : ''}${project.sourceStatus === 'example' ? ' is-example' : ''}`}
                             role="button"
                             tabIndex={0}
                             onClick={() => openGraphNode(project)}
+                            onMouseEnter={(event) =>
+                              showHover(
+                                event,
+                                project.label,
+                                `${project.levelName || '项目'} · ${project.categoryName || '未分类'}`,
+                                'project',
+                              )
+                            }
+                            onMouseMove={(event) =>
+                              showHover(
+                                event,
+                                project.label,
+                                `${project.levelName || '项目'} · ${project.categoryName || '未分类'}`,
+                                'project',
+                              )
+                            }
+                            onMouseLeave={clearHover}
                             onKeyDown={(event) => {
                               if (event.key === 'Enter' || event.key === ' ') {
                                 openGraphNode(project);
@@ -1160,11 +1523,13 @@ export default function ExplorePage() {
                               r={radius * 2.5}
                               fill={project.color}
                             />
-                            <circle
+                            <rect
                               className="entity-body"
-                              cx={project.renderX}
-                              cy={project.renderY}
-                              r={radius}
+                              x={project.renderX - radius}
+                              y={project.renderY - radius}
+                              width={radius * 2}
+                              height={radius * 2}
+                              rx={Math.max(1.3, radius * 0.34)}
                               fill={project.color}
                             />
                             <circle
@@ -1203,6 +1568,7 @@ export default function ExplorePage() {
                         );
                       })}
                     </g>
+                    ) : null}
                     <g>
                       {decagonLayout.categories.map((category) => {
                         const active =
@@ -1217,6 +1583,23 @@ export default function ExplorePage() {
                             role="button"
                             tabIndex={0}
                             onClick={() => openGraphNode(category)}
+                            onMouseEnter={(event) =>
+                              showHover(
+                                event,
+                                category.label,
+                                `${category.projectCount} 个项目 · 点击收拢或展开`,
+                                'place',
+                              )
+                            }
+                            onMouseMove={(event) =>
+                              showHover(
+                                event,
+                                category.label,
+                                `${category.projectCount} 个项目 · 点击收拢或展开`,
+                                'place',
+                              )
+                            }
+                            onMouseLeave={clearHover}
                             onKeyDown={(event) => {
                               if (event.key === 'Enter' || event.key === ' ') {
                                 openGraphNode(category);
@@ -1312,9 +1695,13 @@ export default function ExplorePage() {
                   当前显示{' '}
                   <b>
                     {lens === 'region'
-                      ? visibleProjects.length
+                      ? showRegionProjects
+                        ? visibleProjects.length
+                        : visibleProvinces.length
                       : lens === 'project'
-                        ? decagonLayout.projects.length
+                        ? showProjectStars
+                          ? decagonLayout.projects.length
+                          : decagonLayout.categories.length
                         : personNodes.length}
                   </b>{' '}
                   个节点
@@ -1322,7 +1709,11 @@ export default function ExplorePage() {
                 <span>
                   {lens === 'person'
                     ? '拖拽旋转 · 悬停查看人物 · 点击打开档案'
-                    : '拖拽平移 · 滚轮缩放 · 点击星点查看档案'}
+                    : lens === 'region' && !showRegionProjects
+                      ? '已按省级聚合 · 放大或点击省区展开项目'
+                      : lens === 'project' && !showProjectStars
+                        ? '已按门类聚合 · 点击门类或放大展开项目'
+                        : '拖拽平移 · 滚轮缩放 · 点击星点查看档案'}
                 </span>
               </div>
               <div className="star-legend-strip" aria-label="星图图例">
@@ -1341,11 +1732,36 @@ export default function ExplorePage() {
                   />
                 ))}
                 <span className="star-legend-separator" />
+                <span className="star-shape-key"><i className="shape-circle" />地区</span>
+                <span className="star-shape-key"><i className="shape-square" />项目</span>
+                <span className="star-shape-key"><i className="shape-star">✦</i>人物</span>
+                <span className="star-legend-separator" />
                 <i className="star-legend-archive" title="档案完整度" />
                 <span>档案环</span>
                 <i className="star-legend-gap" title="传承人缺环" />
                 <span>缺环</span>
               </div>
+              {showGuide ? (
+                <div className="explore-guide" role="status">
+                  <div>
+                    <strong>星图操作</strong>
+                    <span>拖拽平移 · 滚轮缩放 · 点击星点查看详情</span>
+                  </div>
+                  <button type="button" onClick={dismissGuide}>
+                    知道了
+                  </button>
+                </div>
+              ) : null}
+              {hoverInfo ? (
+                <div
+                  className={`explore-tooltip is-${hoverInfo.tone}`}
+                  style={{ left: hoverInfo.x, top: hoverInfo.y }}
+                  role="tooltip"
+                >
+                  <strong>{hoverInfo.title}</strong>
+                  <span>{hoverInfo.meta}</span>
+                </div>
+              ) : null}
             </div>
           </section>
 
@@ -1540,6 +1956,10 @@ export default function ExplorePage() {
                               <dd>{selectedPersonProjects.length}</dd>
                             </div>
                           </div>
+                          <p className="explore-relation-note">
+                            关系口径：官方人物关联 {selectedPersonVerified} 条
+                            {selectedPersonExample ? ` · 示例关联 ${selectedPersonExample} 条` : ''}
+                          </p>
                           <div className="explore-detail-section">
                             <h3>守护的项目</h3>
                             {selectedPersonProjects.length ? (
@@ -1561,6 +1981,27 @@ export default function ExplorePage() {
                               <p>暂未记录已发布关联项目。</p>
                             )}
                           </div>
+                          {selectedPersonProjects.length ? (
+                            <div className="explore-cross-actions">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  jumpToProject(Number(selectedPersonProjects[0].id.replace(/^p:/, '')))
+                                }
+                              >
+                                在项目星群查看
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!selectedPersonProvince}
+                                onClick={() => {
+                                  if (selectedPersonProvince) jumpToRegionByName(selectedPersonProvince);
+                                }}
+                              >
+                                在地域星图查看
+                              </button>
+                            </div>
+                          ) : null}
                           {selectedGraph.detailHref ? (
                             <Link className="explore-detail-link" to={selectedGraph.detailHref}>
                               查看完整人物档案 →
@@ -1641,8 +2082,8 @@ export default function ExplorePage() {
                           <dd>{star.meta.provinceTotal}</dd>
                         </div>
                         <div className="explore-stat">
-                          <dt>关系</dt>
-                          <dd>{graph.meta.edgeTotal}</dd>
+                          <dt>官方人物关联</dt>
+                          <dd>{graph.meta.verifiedRelationTotal}</dd>
                         </div>
                       </div>
                       <div className="explore-legend">
@@ -1680,45 +2121,43 @@ export default function ExplorePage() {
           <div className="routes-grid">
             <button
               type="button"
-              className="route-card"
-              onClick={() => {
-                setLens('region');
-                setKeyword('江苏省');
-              }}
+              className={`route-card${activeRoute === 'jiangsu' ? ' is-active' : ''}`}
+              aria-pressed={activeRoute === 'jiangsu'}
+              onClick={() => startCuratedRoute('jiangsu')}
             >
               <span>
-                <i>01</i>沿运河看江苏
+                <i>水</i>沿运河看江苏
               </span>
-              <small>从省级星区进入项目与传承人</small>
+              <small>从省级星区进入项目与传承人，自动聚焦并依次高亮</small>
             </button>
             <button
               type="button"
-              className="route-card"
+              className={`route-card${activeRoute === 'gap' ? ' is-active' : ''}`}
+              aria-pressed={activeRoute === 'gap'}
               disabled={!missingProject}
-              onClick={() => {
-                if (!missingProject) return;
-                setLens('region');
-                setKeyword(missingProject.name);
-                setSelection({ kind: 'project', node: missingProject });
-                setPanelOpen(true);
-              }}
+              onClick={() => startCuratedRoute('gap')}
             >
               <span>
-                <i>02</i>追踪一个缺环
+                <i>缺</i>追踪一个缺环
               </span>
               <small>从传承人档案待补项目反查门类与地区</small>
             </button>
-            <button type="button" className="route-card" onClick={() => setLens('person')}>
+            <button
+              type="button"
+              className={`route-card${activeRoute === 'person' ? ' is-active' : ''}`}
+              aria-pressed={activeRoute === 'person'}
+              onClick={() => startCuratedRoute('person')}
+            >
               <span>
-                <i>03</i>一门技艺到一个人
+                <i>人</i>一门技艺到一个人
               </span>
-              <small>沿人物星群找到项目与另一条关联</small>
+              <small>沿人物星群找到项目与另一条关联，自动聚焦代表人物</small>
             </button>
           </div>
         </section>
 
         <p className="explore-disclaimer">
-          星点位置为行政区示意，未绘制行政边界。档案环表示图片、录音与传承人信息的综合完整度，仅展示已发布内容。
+          星点位置为关系布局示意，不代表真实地理距离；档案环表示图片、录音与传承人信息的综合完整度。实线口径为官方人物关联，门类与地区归类属于结构关系，教学示例在“全站含示例”模式下单独标识。
         </p>
       </div>
     </div>

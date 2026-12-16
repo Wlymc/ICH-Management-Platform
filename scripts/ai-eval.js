@@ -275,9 +275,47 @@ async function main() {
     rows.push(['汇总', category, `${bucket.pass}/${bucket.total}`, `${Math.round((bucket.pass / bucket.total) * 100)}%`, '', '', '', '', '', '']);
   }
 
+  const categories = [...byCategory.entries()].map(([category, bucket]) => ({
+    category,
+    passed: bucket.pass,
+    total: bucket.total,
+    passRate: Math.round((bucket.pass / bucket.total) * 100),
+  }));
+  const report = {
+    model,
+    baseUrl: baseUrl || config.baseUrl,
+    generatedAt: new Date().toISOString(),
+    localOnly,
+    total: results.length,
+    passed: totalPass,
+    passRate: rate,
+    metrics: {
+      avgResponseMs: avgMs,
+      avgAnswerLength: avgLen,
+      totalTokens,
+      dataIntact,
+    },
+    categories,
+    failures: results
+      .filter((item) => !item.pass)
+      .map((item) => ({
+        category: item.category,
+        question: item.question,
+        detail: item.detail,
+        reply: String(item.reply || '').replace(/\s+/g, ' ').slice(0, 500),
+        elapsedMs: item.elapsedMs,
+        tokens: item.tokens,
+      })),
+    results,
+  };
+  const reportPath = path.join(ROOT, 'data', 'ai-eval-report.json');
+  fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+  fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, toCsv(rows), 'utf8');
   console.log(`\n明细已导出：${outPath}`);
+  console.log(`面板报告已更新：${reportPath}`);
   if (localOnly) {
     console.log('提示：未指定密钥，只跑了不需要联网的题型。要比较回答质量，请加 --api-key 或先在管理端配置密钥。');
   }

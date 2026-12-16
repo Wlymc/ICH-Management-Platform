@@ -402,6 +402,19 @@ async function main() {
         completenessHtml.includes('缺授权图片') &&
         completenessHtml.includes('待补长文项目'),
     );
+    const completenessCsv = await request('/api/export/completeness.csv?focus=content');
+    const completenessCsvBuffer = Buffer.from(await completenessCsv.arrayBuffer());
+    const completenessCsvText = completenessCsvBuffer.toString('utf8');
+    check(
+      '档案完整度清单可导出 CSV',
+      completenessCsv.status === 200 &&
+        completenessCsvBuffer[0] === 0xef &&
+        completenessCsvBuffer[1] === 0xbb &&
+        completenessCsvBuffer[2] === 0xbf &&
+        completenessCsvText.includes('项目名称') &&
+        completenessCsvText.includes('缺失项') &&
+        completenessCsvText.includes('授权图片数'),
+    );
 
     console.log('\n[4] 统计接口');
     const stats = await json('/api/stats/dashboard');
@@ -417,6 +430,26 @@ async function main() {
         completenessData?.metrics?.unlicensedImages > 0 &&
         completenessData?.metrics?.organizationTotal >= 5 &&
         Array.isArray(completenessData?.items),
+    );
+    const aiEvalApi = await json('/api/ai/eval');
+    const aiEvalData = aiEvalApi.payload?.data;
+    check(
+      'AI 评测报告接口返回真实评测结果',
+      aiEvalApi.status === 200 &&
+        aiEvalData?.total === 20 &&
+        aiEvalData?.passed === 20 &&
+        aiEvalData?.passRate === 100 &&
+        Array.isArray(aiEvalData?.results) &&
+        aiEvalData.results.length === 20,
+    );
+    const aiEvalPage = await request('/admin/ai-eval');
+    const aiEvalHtml = await aiEvalPage.text();
+    check(
+      'AI 评测报告面板可访问',
+      aiEvalPage.status === 200 &&
+        aiEvalHtml.includes('AI 评测报告') &&
+        aiEvalHtml.includes('总通过率') &&
+        aiEvalHtml.includes('失败问题'),
     );
     check(
       '十大类目均有已发布项目',
@@ -530,6 +563,7 @@ async function main() {
       '/admin/work',
       '/admin/dashboard',
       '/admin/completeness',
+      '/admin/ai-eval',
       '/admin/projects',
       '/admin/projects/new',
       `/admin/projects/${projectId}`,
@@ -585,6 +619,32 @@ async function main() {
     check(
       '项目星点包含批次与档案完整度',
       starData?.nodes?.every((node) => Object.hasOwn(node, 'batch') && Number.isFinite(Number(node.completeness))),
+    );
+    check(
+      '非遗探索默认只展示官方数据',
+      starData?.meta?.scope === 'official' &&
+        graphData?.meta?.scope === 'official' &&
+        starData?.meta?.total === 100 &&
+        graphData?.meta?.inheritorTotal === 90 &&
+        starData?.nodes?.every((node) => node.sourceStatus === 'official') &&
+        graphData?.meta?.exampleRelationTotal === 0 &&
+        graphData?.meta?.verifiedRelationTotal >= 90,
+    );
+    const exploreAll = await json('/api/explore?scope=all');
+    check(
+      '非遗探索支持全站含示例模式并隔离统计',
+      exploreAll.status === 200 &&
+        exploreAll.payload?.data?.star?.meta?.scope === 'all' &&
+        exploreAll.payload?.data?.star?.meta?.total >= 157 &&
+        exploreAll.payload?.data?.graph?.meta?.exampleRelationTotal > 0,
+    );
+    const exploreCurated = await json('/api/explore?scope=curated');
+    check(
+      '非遗探索支持主展示精选模式',
+      exploreCurated.status === 200 &&
+        exploreCurated.payload?.data?.star?.meta?.total === 15 &&
+        exploreCurated.payload?.data?.graph?.meta?.inheritorTotal >= 10 &&
+        exploreCurated.payload?.data?.graph?.meta?.verifiedRelationTotal >= 10,
     );
     check(
       '项目详情 API 提供关系探索所需分类数据',
@@ -768,6 +828,12 @@ async function main() {
     );
     const editorCompletenessApi = await json('/api/completeness');
     check('录入员无法访问档案完整度接口（403）', editorCompletenessApi.status === 403, `实际 ${editorCompletenessApi.status}`);
+    const editorAiEval = await request('/admin/ai-eval');
+    const editorAiEvalHtml = await editorAiEval.text();
+    check(
+      '录入员访问 AI 评测面板被提示无权限',
+      editorAiEval.status === 200 && editorAiEvalHtml.includes('仅管理员可查看'),
+    );
     const editorDictPage = await request('/admin/dict');
     const editorDictHtml = await editorDictPage.text();
     check(
@@ -1094,6 +1160,13 @@ async function main() {
       '游客回答带可直接跳转的非遗推荐',
       (guestAnswer.payload?.data?.links || []).length > 0 &&
         (guestAnswer.payload?.data?.links || []).every((link) => String(link.href || '').startsWith('/')),
+    );
+    check(
+      'AI 回答提供星图联动入口',
+      (guestAnswer.payload?.data?.links || []).some(
+        (link) => String(link.href || '').startsWith('/explore?lens=') &&
+          (String(link.label || '').includes('星图') || String(link.label || '').includes('星群')),
+      ),
     );
     const guestPayload = JSON.stringify(guestAnswer.payload || {});
     check('游客结果不含任何管理端链接', !guestPayload.includes('/admin'));

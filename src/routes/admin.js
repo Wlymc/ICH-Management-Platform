@@ -29,8 +29,9 @@ import {
   usersView,
   workbenchView,
 } from '../views/admin.js';
-import { aiConfigView, copilotView, knowledgeView } from '../views/ai.js';
+import { aiConfigView, aiEvalView, copilotView, knowledgeView } from '../views/ai.js';
 import { KNOWLEDGE_KINDS, publicConfig } from '../ai.js';
+import { getAiEvalReport } from '../ai-eval-report.js';
 import { searchIndexStats } from '../search.js';
 import { loginLayout, screenLayout, adminLayout } from '../views/layout.js';
 
@@ -47,7 +48,7 @@ function totalPending() {
 const SIMPLE_ADMIN_PATHS = new Set([
   '/admin', '/admin/', '/admin/login', '/admin/work',
   '/admin/dashboard', '/admin/reviews', '/admin/dict', '/admin/users', '/admin/logs',
-  '/admin/copilot', '/admin/ai', '/admin/knowledge', '/admin/completeness',
+  '/admin/copilot', '/admin/ai', '/admin/ai-eval', '/admin/knowledge', '/admin/completeness',
 ]);
 const RESOURCE_PATH_PATTERN = /^\/admin\/(projects|inheritors|organizations)(?:\/(new|\d+)(?:\/(edit))?)?$/;
 
@@ -159,6 +160,25 @@ export function handleAdmin(req, res, url, user) {
       return true;
     }
     sendHtml(res, aiConfigView({ user, pendingTotal: totalPending(), config: publicConfig() }));
+    return true;
+  }
+
+  if (pathname === '/admin/ai-eval') {
+    if (user.role !== 'admin') {
+      sendHtml(res, adminLayout({
+        title: 'AI 评测报告',
+        user,
+        active: 'ai-eval',
+        crumbs: [{ label: 'AI 评测报告' }],
+        pendingTotal: totalPending(),
+        body: '<div class="panel"><p class="pad muted">AI 评测涉及模型调用与质量数据，仅管理员可查看。</p></div>',
+      }));
+      return true;
+    }
+    sendHtml(
+      res,
+      aiEvalView({ user, pendingTotal: totalPending(), report: getAiEvalReport() }),
+    );
     return true;
   }
 

@@ -887,6 +887,7 @@ export function completenessView({ data, user, pendingTotal, query = {} }) {
       <p class="admin-sub">统一查看项目长文、来源链接、关联传承人、图片授权与探访机构信息的缺口。</p>
     </div>
     <div class="head-actions">
+      <a class="btn btn-primary" href="/api/export/completeness.csv${queryString({ ...query, q: query.q || '', focus })}">导出当前清单 CSV</a>
       <a class="btn btn-ghost" href="/admin/projects">项目列表 →</a>
       <a class="btn btn-ghost" href="/admin/organizations">探访机构 →</a>
     </div>

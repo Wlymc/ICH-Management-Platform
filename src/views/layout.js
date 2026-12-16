@@ -28,6 +28,7 @@ const ADMIN_SYSTEM_NAV = [
   { href: '/admin/completeness', label: '档案完整度', key: 'completeness', icon: '◐', adminOnly: true },
   { href: '/admin/knowledge', label: '知识条目', key: 'knowledge', icon: '✎' },
   { href: '/admin/ai', label: 'AI 配置', key: 'ai', icon: '⚙', adminOnly: true },
+  { href: '/admin/ai-eval', label: 'AI 评测', key: 'ai-eval', icon: '◎', adminOnly: true },
   { href: '/admin/dict', label: '数据字典', key: 'dict', icon: '≡' },
   { href: '/admin/users', label: '用户管理', key: 'users', icon: '☺', adminOnly: true },
   { href: '/admin/logs', label: '操作日志', key: 'logs', icon: '⏱', adminOnly: true },

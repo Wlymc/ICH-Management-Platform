@@ -99,6 +99,7 @@ export function aiConfigView({ user, pendingTotal, config }) {
       <p class="admin-sub">按 OpenAI 兼容接口对接，换厂商只需改服务地址与模型名。密钥保存在 data/ai-config.json，不进版本库。</p>
     </div>
     <div class="head-actions">
+      <a class="btn btn-ghost" href="/admin/ai-eval">AI 评测报告</a>
       <a class="btn btn-ghost" href="/admin/copilot">返回小助手</a>
     </div>
   </div>
@@ -241,6 +242,125 @@ export function knowledgeView({ user, pendingTotal, items, kinds }) {
     pendingTotal,
     wide: true,
     scripts: ['/assets/js/copilot.js'],
+    body,
+  });
+}
+
+/* ---------------- AI 质量评测 ---------------- */
+
+export function aiEvalView({ user, pendingTotal, report }) {
+  if (!report) {
+    const empty = `
+      <div class="page-head-row">
+        <div>
+          <h1 class="admin-title">AI 评测报告</h1>
+          <p class="admin-sub">展示固定题集的真实评测结果，不使用手工填写的派生指标。</p>
+        </div>
+        <div class="head-actions">
+          <a class="btn btn-ghost" href="/admin/ai">AI 配置</a>
+          <a class="btn btn-ghost" href="/admin/copilot">小助手</a>
+        </div>
+      </div>
+      <section class="panel">
+        <div class="empty-state">
+          <h2>还没有评测报告</h2>
+          <p>请先在项目根目录运行 <code>npm run ai:eval</code>。评测完成后，本页面会自动读取最新结果。</p>
+        </div>
+      </section>`;
+    return adminLayout({
+      title: 'AI 评测报告',
+      user,
+      active: 'ai-eval',
+      crumbs: [{ label: 'AI 评测报告' }],
+      pendingTotal,
+      wide: true,
+      body: empty,
+    });
+  }
+
+  const metrics = report.metrics || {};
+  const categories = report.categories || [];
+  const failures = report.failures || [];
+  const results = report.results || [];
+  const categoryRows = categories
+    .map(
+      (item) => `<tr>
+        <td><b>${h(item.category)}</b></td>
+        <td>${Number(item.passed || 0)} / ${Number(item.total || 0)}</td>
+        <td><span class="chip ${Number(item.passRate) >= 90 ? 'chip-green' : Number(item.passRate) >= 70 ? 'chip-gold' : 'chip-red'}">${Number(item.passRate || 0)}%</span></td>
+      </tr>`,
+    )
+    .join('');
+
+  const failureRows = failures
+    .map(
+      (item, index) => `<tr>
+        <td>${index + 1}</td>
+        <td><span class="chip chip-plain">${h(item.category)}</span></td>
+        <td><b>${h(item.question)}</b></td>
+        <td>${h(item.detail || '')}</td>
+        <td class="ai-eval-reply">${h(String(item.reply || '').slice(0, 180))}${String(item.reply || '').length > 180 ? '…' : ''}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const resultRows = results
+    .map(
+      (item) => `<tr>
+        <td><span class="chip chip-plain">${h(item.category)}</span></td>
+        <td>${h(item.question)}</td>
+        <td><span class="chip ${item.pass ? 'chip-green' : 'chip-red'}">${item.pass ? '通过' : '失败'}</span></td>
+        <td>${Number(item.elapsedMs || 0)} ms</td>
+        <td>${Number(item.tokens || 0)}</td>
+        <td>${h(item.detail || '')}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const body = `
+  <div class="page-head-row">
+    <div>
+      <h1 class="admin-title">AI 评测报告</h1>
+      <p class="admin-sub">最近一次真实评测：${h(report.generatedAt || '未记录')}${report.localOnly ? '（仅本地题型，不含模型事实题）' : ''}。模型：${h(report.model || '未记录')}。</p>
+    </div>
+    <div class="head-actions">
+      <a class="btn btn-ghost" href="/admin/ai">AI 配置</a>
+      <a class="btn btn-ghost" href="/admin/copilot">小助手</a>
+      <a class="btn btn-ghost" href="/admin/ai-eval">刷新报告</a>
+    </div>
+  </div>
+
+  <div class="stat-row ai-eval-stats">
+    <div class="stat-card"><span class="stat-label">总通过率</span><span class="stat-value">${Number(report.passRate || 0)}<em>%</em></span><span class="stat-hint">${Number(report.passed || 0)} / ${Number(report.total || 0)} 题</span></div>
+    <div class="stat-card"><span class="stat-label">模型平均响应</span><span class="stat-value">${Number(metrics.avgResponseMs || 0)}<em>ms</em></span><span class="stat-hint">含模型调用的题目</span></div>
+    <div class="stat-card"><span class="stat-label">平均回答长度</span><span class="stat-value">${Number(metrics.avgAnswerLength || 0)}<em>字</em></span><span class="stat-hint">模型题平均</span></div>
+    <div class="stat-card"><span class="stat-label">总 Token</span><span class="stat-value">${Number(metrics.totalTokens || 0)}</span><span class="stat-hint">本次评测用量</span></div>
+    <div class="stat-card"><span class="stat-label">数据完整性</span><span class="stat-value">${metrics.dataIntact ? '✓' : '!'}</span><span class="stat-hint">${metrics.dataIntact ? '评测未改动数据' : '检测到数据变化'}</span></div>
+  </div>
+
+  <div class="wb-grid ai-eval-grid">
+    <section class="panel">
+      <header class="panel-head"><h2>分类通过率</h2><span class="panel-hint">真实统计</span></header>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>题型</th><th>通过</th><th>通过率</th></tr></thead><tbody>${categoryRows || '<tr><td colspan="3"><p class="muted pad">暂无分类数据</p></td></tr>'}</tbody></table></div>
+    </section>
+    <section class="panel">
+      <header class="panel-head"><h2>失败问题</h2><span class="panel-hint">${failures.length} 项</span></header>
+      ${failures.length ? `<div class="ai-eval-failures">${failures.map((item) => `<article class="ai-eval-failure"><div><span class="chip chip-red">${h(item.category)}</span><b>${h(item.question)}</b></div><p>${h(item.detail || '')}</p><small>${h(String(item.reply || '').slice(0, 220))}${String(item.reply || '').length > 220 ? '…' : ''}</small></article>`).join('')}</div>` : '<p class="muted pad">本次没有失败项。</p>'}
+    </section>
+  </div>
+
+  <section class="panel">
+    <header class="panel-head"><h2>全部评测明细</h2><span class="panel-hint">事实题、拒答题、指令题、越界题</span></header>
+    <div class="table-wrap"><table class="data-table ai-eval-table"><thead><tr><th>题型</th><th>题目</th><th>结果</th><th>耗时</th><th>Token</th><th>判定依据</th></tr></thead><tbody>${resultRows}</tbody></table></div>
+  </section>`;
+
+  return adminLayout({
+    title: 'AI 评测报告',
+    user,
+    active: 'ai-eval',
+    crumbs: [{ label: 'AI 评测报告' }],
+    pendingTotal,
+    wide: true,
     body,
   });
 }

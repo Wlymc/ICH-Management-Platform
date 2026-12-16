@@ -92,6 +92,18 @@
 .completeness-missing .chip { padding: 2px 7px; font-size: 11.5px; }
 .completeness-stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 
+.ai-eval-stats { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.ai-eval-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: start; }
+.ai-eval-failures { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; }
+.ai-eval-failure { padding: 11px 13px; border: 1px solid #ead5c8; border-left: 3px solid #b74a42; border-radius: 8px; background: #fffaf8; }
+.ai-eval-failure > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-eval-failure b { font-size: 13px; color: var(--ink); }
+.ai-eval-failure p { margin: 7px 0 4px; color: #7a5c51; font-size: 12px; line-height: 1.6; }
+.ai-eval-failure small { color: var(--ink-3); font-size: 11.5px; line-height: 1.65; }
+.ai-eval-reply { max-width: 420px; color: var(--ink-2); line-height: 1.65; }
+.ai-eval-table td { vertical-align: top; }
+.ai-eval-grid + .panel { margin-top: 2px; }
+
 /* ============ 工作台 ============ */
 .wb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; align-items: start; }
 .todo-list { list-style: none; margin: 0; padding: 8px 20px 16px; display: flex; flex-direction: column; gap: 6px; }
@@ -250,6 +262,7 @@
   .admin-topbar { height: auto; padding: 10px 16px; flex-wrap: wrap; }
   .admin-body { padding: 16px; }
   .wb-cats { grid-template-columns: 1fr; }
+  .ai-eval-grid { grid-template-columns: 1fr; }
   .completeness-guide { grid-template-columns: 1fr; }
 }
 

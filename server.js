@@ -192,7 +192,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/xingtu' || pathname === '/graph') {
       redirectTo(
         res,
-        `/explore?lens=${pathname === '/graph' ? 'project' : 'region'}${url.search ? `&${url.search.slice(1)}` : ''}`,
+        `/explore?lens=${pathname === '/graph' ? 'project' : 'region'}${pathname === '/graph' ? '&scope=all' : ''}${url.search ? `&${url.search.slice(1)}` : ''}`,
       );
       return;
     }
