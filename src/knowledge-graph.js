@@ -187,6 +187,7 @@ export function buildKnowledgeGraphData(scopeValue = 'official') {
       levelName: level?.name || '未定级',
       regionLabel: person.region_id ? d.regionLabel(person.region_id) : '地区待补',
       ethnic: person.ethnic || '',
+      sourceUrl: person.source_url || '',
       sourceStatus: person.source_status || 'example',
       projectIds: projectsByInheritor.get(Number(person.id)) || [],
       x: baseX + Math.cos(angle) * radius,

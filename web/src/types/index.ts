@@ -261,6 +261,7 @@ export interface GraphNode {
   inheritorCount?: number;
   sourceStatus?: 'official' | 'example';
   isCurated?: boolean;
+  sourceUrl?: string;
 }
 
 export interface GraphEdge {

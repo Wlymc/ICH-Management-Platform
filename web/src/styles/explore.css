@@ -122,7 +122,7 @@
 
 .explore-lenses {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -213,6 +213,37 @@
   border-radius: 10px;
   background: rgba(255, 253, 248, 0.86);
   box-shadow: 0 6px 18px rgba(74, 57, 37, 0.035);
+}
+
+.explore-scope-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #8e6c2c;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.explore-scope-select span {
+  letter-spacing: 1px;
+}
+
+.explore-scope-select select {
+  min-width: 142px;
+  padding: 6px 25px 6px 9px;
+  border: 1px solid #d4bd94;
+  border-radius: 7px;
+  outline: none;
+  color: #60482b;
+  background: #fff9ed;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.explore-scope-select select:focus {
+  border-color: #9a6b2e;
+  box-shadow: 0 0 0 3px rgba(154, 107, 46, 0.12);
 }
 
 .explore-search-wrap {
@@ -557,6 +588,297 @@
 .star-shell.is-project-3d .star-svg {
   transform: perspective(1600px) rotateX(8deg) scale(1.025);
   transform-origin: 50% 55%;
+}
+
+.star-shell.is-network {
+  background:
+    radial-gradient(620px 440px at 50% 48%, rgba(45, 83, 99, 0.28), transparent 72%),
+    radial-gradient(380px 300px at 50% 50%, rgba(190, 148, 62, 0.07), transparent 70%),
+    #081620;
+}
+
+.network-orbits circle,
+.network-orbits path {
+  fill: none;
+  stroke: rgba(200, 164, 92, 0.11);
+  stroke-width: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+
+.network-orbits circle:nth-child(2) {
+  stroke: rgba(169, 195, 202, 0.1);
+  stroke-dasharray: 3 11;
+}
+
+.network-orbits circle:nth-child(3) {
+  stroke: rgba(217, 189, 118, 0.18);
+}
+
+.network-orbits path {
+  stroke: rgba(200, 164, 92, 0.085);
+  stroke-dasharray: 2 13;
+}
+
+.network-orbits ellipse {
+  fill: none;
+  stroke: rgba(200, 164, 92, 0.12);
+  stroke-width: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+
+.network-orbits .network-orbit.is-category {
+  stroke: rgba(217, 189, 118, 0.18);
+  stroke-dasharray: 3 8;
+}
+
+.network-orbits .network-orbit.is-project {
+  stroke: rgba(132, 174, 190, 0.11);
+  stroke-dasharray: 2 10;
+}
+
+.network-orbits .network-orbit.is-region {
+  stroke: rgba(217, 189, 118, 0.17);
+}
+
+.network-orbits.is-overview path {
+  stroke: rgba(200, 164, 92, 0.065);
+  stroke-dasharray: 2 16;
+}
+
+.network-overview-core {
+  pointer-events: none;
+}
+
+.network-overview-core circle {
+  fill: rgba(8, 21, 31, 0.76);
+  stroke: rgba(217, 189, 118, 0.24);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.network-core-title {
+  fill: #ead7a7;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: 3px;
+  text-anchor: middle;
+}
+
+.network-core-meta {
+  fill: rgba(217, 228, 229, 0.62);
+  font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+  text-anchor: middle;
+}
+
+.network-edge {
+  fill: none;
+  stroke: rgba(216, 187, 130, 0.32);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  transition:
+    opacity 0.18s ease,
+    stroke-width 0.18s ease;
+}
+
+.network-edge.is-verified {
+  stroke: rgba(230, 195, 105, 0.8);
+  stroke-width: 1.5;
+}
+
+.network-edge.is-structured {
+  stroke: rgba(132, 174, 190, 0.56);
+  stroke-dasharray: 5 5;
+}
+
+.network-edge.is-curated {
+  stroke: rgba(186, 148, 205, 0.68);
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+}
+
+.network-edge.is-example {
+  stroke: rgba(210, 104, 96, 0.62);
+  stroke-dasharray: 3 6;
+}
+
+.network-edge.is-hover {
+  stroke-width: 2.4;
+}
+
+.network-edge.is-selected {
+  stroke: #f1d995;
+  stroke-width: 2.8;
+  filter: drop-shadow(0 0 4px rgba(224, 187, 81, 0.58));
+}
+
+.network-edge.is-dim {
+  opacity: 0.12;
+}
+
+.network-edge.is-overview {
+  opacity: 0.2;
+  stroke-width: 0.9;
+}
+
+.network-edge.is-overview.is-category {
+  opacity: 0.34;
+  stroke-width: 1;
+}
+
+.network-edge.is-overview.is-region {
+  opacity: 0.13;
+}
+
+.network-edge.is-overview.is-inheritance {
+  opacity: 0.76;
+  stroke-width: 1.15;
+}
+
+.network-edge.is-overview.is-example {
+  opacity: 0.3;
+}
+
+.network-edge.is-overview.is-hover {
+  opacity: 0.94;
+  stroke-width: 2.1;
+}
+
+.network-edge.is-overview.is-selected {
+  opacity: 1;
+  stroke-width: 2.7;
+}
+
+.network-edge.is-overview.is-dim {
+  opacity: 0.045;
+}
+
+.network-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 13;
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+.network-edge-label {
+  fill: #f4e4bb;
+  font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
+  font-size: 15px;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #07131c;
+  stroke-width: 4px;
+  pointer-events: none;
+}
+
+.network-node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.18s ease;
+}
+
+.network-node.is-far {
+  opacity: 0.48;
+}
+
+.network-node.is-far:hover {
+  opacity: 0.92;
+}
+
+.network-node-halo {
+  opacity: 0.14;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.network-node.is-near .network-node-halo {
+  opacity: 0.2;
+}
+
+.network-node.is-center .network-node-halo {
+  opacity: 0.32;
+}
+
+.network-node-body {
+  stroke: rgba(8, 23, 32, 0.95);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  transition:
+    stroke 0.18s ease,
+    stroke-width 0.18s ease;
+}
+
+.network-node.is-center .network-node-body {
+  stroke: #f5e3b3;
+  stroke-width: 2.5px;
+}
+
+.network-node:hover .network-node-body,
+.network-node:focus-visible .network-node-body {
+  stroke: #fff4d7;
+  stroke-width: 2.2px;
+}
+
+.network-node-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.network-node-label {
+  fill: #f0e2bf;
+  font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
+  font-size: 16px;
+  font-weight: 500;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #07131c;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.network-node-label.is-center {
+  fill: #fff3d1;
+  font-size: 23px;
+  font-weight: 600;
+  stroke-width: 4px;
+}
+
+.network-node.is-overview .network-node-body {
+  stroke-width: 1.4px;
+}
+
+.network-node.is-overview.is-category .network-node-body {
+  stroke-width: 2.2px;
+}
+
+.network-node.is-overview.is-category .network-node-halo {
+  opacity: 0.24;
+}
+
+.network-node.is-overview:hover .network-node-body {
+  stroke-width: 2.2px;
+}
+
+.network-node.is-overview .network-node-label {
+  font-size: 15px;
+  stroke-width: 3px;
+}
+
+.network-node.is-overview.is-category .network-node-label {
+  fill: #f5e5bd;
+  font-size: 18px;
+  font-weight: 600;
+  stroke-width: 4px;
+}
+
+.network-node.is-overview.is-region .network-node-label {
+  fill: #d8e4e7;
+  font-size: 15px;
 }
 
 .star-shell.is-person {
@@ -1263,7 +1585,7 @@
 
 .explore-cross-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
   gap: 6px;
   margin-top: 12px;
 }
@@ -1288,6 +1610,128 @@
   border-color: #8f6128;
   color: #fff8ed;
   background: #9a672c;
+}
+
+.network-relation-evidence {
+  margin: 10px 0 13px;
+  padding: 10px 11px;
+  border-left: 3px solid #b18a45;
+  border-radius: 0 7px 7px 0;
+  background: #fff7e5;
+}
+
+.network-relation-evidence strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #6f4a1e;
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+}
+
+.network-relation-evidence p {
+  margin: 0;
+  color: #5f4b33;
+  font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
+  font-size: 11.5px;
+  line-height: 1.78;
+}
+
+.network-source-links {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.network-source-links a {
+  color: #80511f;
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.network-source-links a:hover {
+  color: #a8322d;
+}
+
+.network-read-note {
+  margin: 12px 0;
+  padding: 10px 11px;
+  border: 1px solid #d9c29c;
+  border-radius: 7px;
+  color: #654f34;
+  background: #fff7e6;
+  font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
+  font-size: 11px;
+  line-height: 1.78;
+}
+
+.explore-legend-row .network-legend-line {
+  width: 30px;
+  height: 0;
+  flex: 0 0 30px;
+  border-top: 2px solid rgba(216, 187, 130, 0.42);
+  border-radius: 0;
+  background: transparent;
+}
+
+.explore-legend-row .network-legend-line.is-verified {
+  border-top-color: #c8a34e;
+}
+
+.explore-legend-row .network-legend-line.is-structured {
+  border-top-style: dashed;
+  border-top-color: #7ea8b8;
+}
+
+.explore-legend-row .network-legend-line.is-curated {
+  border-top-style: dotted;
+  border-top-color: #ad8bc0;
+}
+
+.explore-legend-row .network-legend-line.is-example {
+  border-top-style: dashed;
+  border-top-color: #c7675f;
+}
+
+.network-edge-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.network-edge-key i {
+  display: inline-block;
+  width: 17px;
+  border-top: 2px solid rgba(216, 187, 130, 0.42);
+}
+
+.network-edge-key.is-verified i {
+  border-top-color: #d9b75d;
+}
+
+.network-edge-key.is-structured i {
+  border-top-style: dashed;
+  border-top-color: #7ea8b8;
+}
+
+.network-edge-key.is-curated i {
+  border-top-style: dotted;
+  border-top-color: #ad8bc0;
+}
+
+.network-edge-key.is-example i {
+  border-top-style: dashed;
+  border-top-color: #c7675f;
+}
+
+.star-legend-strip.is-network {
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
 .explore-legend {
@@ -1530,7 +1974,7 @@
   }
 
   .explore-lenses {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .explore-stage::after {
@@ -1596,6 +2040,18 @@
     height: 70px;
     font-size: 16px;
     letter-spacing: 3px;
+  }
+
+  .explore-lenses {
+    grid-template-columns: 1fr;
+  }
+
+  .explore-scope-select {
+    width: 100%;
+  }
+
+  .explore-scope-select select {
+    flex: 1;
   }
 
   .explore-lens {
@@ -1688,7 +2144,15 @@
 
   .explore-lens,
   .route-card,
-  .star-svg {
+  .star-svg,
+  .network-edge,
+  .network-node,
+  .network-node-body,
+  .network-node-halo {
     transition: none;
+  }
+
+  .explore-drawer {
+    animation: none;
   }
 }

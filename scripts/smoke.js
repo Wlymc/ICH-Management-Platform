@@ -614,7 +614,12 @@ async function main() {
     );
     check(
       '探索数据包含门类、地区、传承人与关系',
-      starData?.categories?.length === 10 && starData?.provinces?.length > 0 && graphData?.meta?.projectTotal > 0 && graphData?.meta?.inheritorTotal > 0 && graphData?.meta?.edgeTotal > 0,
+      starData?.categories?.length === 10 &&
+        starData?.provinces?.length > 0 &&
+        graphData?.meta?.projectTotal > 0 &&
+        graphData?.meta?.inheritorTotal > 0 &&
+        graphData?.meta?.total >= 230 &&
+        graphData?.meta?.edgeTotal >= 290,
     );
     check(
       '项目星点包含批次与档案完整度',
@@ -644,7 +649,16 @@ async function main() {
       exploreCurated.status === 200 &&
         exploreCurated.payload?.data?.star?.meta?.total === 15 &&
         exploreCurated.payload?.data?.graph?.meta?.inheritorTotal >= 10 &&
-        exploreCurated.payload?.data?.graph?.meta?.verifiedRelationTotal >= 10,
+        exploreCurated.payload?.data?.graph?.meta?.verifiedRelationTotal >= 10 &&
+        exploreCurated.payload?.data?.graph?.nodes?.some(
+          (node) => node.kind === 'project' && /^https?:\/\//.test(String(node.sourceUrl || '')),
+        ) &&
+        exploreCurated.payload?.data?.graph?.nodes?.some(
+          (node) => node.kind === 'inheritor' && /^https?:\/\//.test(String(node.sourceUrl || '')),
+        ) &&
+        exploreCurated.payload?.data?.graph?.edges?.every(
+          (edge) => Boolean(edge.relationKind) && Boolean(edge.relationLabel),
+        ),
     );
     check(
       '项目详情 API 提供关系探索所需分类数据',
@@ -1050,6 +1064,17 @@ async function main() {
     check(
       'React 公共包不包含虚构联系电话',
       !mainBundle.includes('81000000'),
+    );
+    const exploreChunkName = mainBundle.match(/ExplorePage-[A-Za-z0-9_-]+\.js/)?.[0];
+    const exploreChunk = exploreChunkName
+      ? await (await request(`/app/assets/${exploreChunkName}`)).text()
+      : '';
+    check(
+      '非遗探索前端包含关系网络、关系依据与跨视图入口',
+      ['关系网络', '关系依据', 'RELATION NETWORK', '查看关系网络', 'network-edge-hit', '非遗关系总览', '全量关系已展开'].every(
+        (needle) => exploreChunk.includes(needle),
+      ),
+      exploreChunkName || '未找到 ExplorePage chunk',
     );
 
     const visitPage = await request('/organizations');

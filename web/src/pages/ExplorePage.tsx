@@ -5,9 +5,9 @@ import { publicApi } from '../api/client';
 import { ErrorState, LoadingState } from '../components/common';
 import { PersonSphere } from '../components/PersonSphere';
 import { usePageMeta } from '../hooks/usePageMeta';
-import type { ExploreData, ExploreScope, GraphNode, StarNode, StarProvince } from '../types';
+import type { ExploreData, ExploreScope, GraphEdge, GraphNode, StarNode, StarProvince } from '../types';
 
-type Lens = 'region' | 'project' | 'person';
+type Lens = 'region' | 'project' | 'person' | 'network';
 type Selection =
   | { kind: 'project'; node: StarNode }
   | { kind: 'province'; node: StarProvince }
@@ -56,7 +56,305 @@ const LENS_COPY: Record<
     kicker: 'INHERITOR CONSTELLATION',
     summary: '从一位传承人出发，找到他守护的项目与技艺。',
   },
+  network: {
+    index: '肆',
+    title: '关系网络',
+    note: '全部关系总览 · 点击节点聚焦',
+    kicker: 'RELATION NETWORK',
+    summary: '展开本范围全部门类、项目、传承人与地区关系；点击节点聚焦一跳，点击连线核对依据。',
+  },
 };
+
+interface NetworkLayoutNode extends GraphNode {
+  renderX: number;
+  renderY: number;
+  distance: number;
+}
+
+function defaultNetworkFocusNode(graph: ExploreData['graph']) {
+  return (
+    graph.nodes.find((node) => node.kind === 'category' && node.label === '传统技艺') ||
+    graph.nodes.find((node) => node.kind === 'category') ||
+    graph.nodes.find((node) => node.kind === 'project') ||
+    graph.nodes[0]
+  );
+}
+
+function buildNetworkLayout(graph: ExploreData['graph'], centerId: string) {
+  const center = graph.nodes.find((node) => node.id === centerId) || defaultNetworkFocusNode(graph);
+  if (!center) {
+    return { centerId: '', nodes: [] as NetworkLayoutNode[], edges: [] as GraphEdge[], nearIds: new Set<string>(), farIds: new Set<string>(), directTotal: 0 };
+  }
+  const adjacency = new Map<string, Set<string>>();
+  for (const edge of graph.edges) {
+    if (!adjacency.has(edge.source)) adjacency.set(edge.source, new Set());
+    if (!adjacency.has(edge.target)) adjacency.set(edge.target, new Set());
+    adjacency.get(edge.source)?.add(edge.target);
+    adjacency.get(edge.target)?.add(edge.source);
+  }
+  const relationPriority: Record<string, number> = {
+    verified: 0,
+    curated: 1,
+    structured: 2,
+    example: 3,
+  };
+  const focusPriority = new Map<string, number>();
+  for (const edge of graph.edges) {
+    if (edge.source !== center.id && edge.target !== center.id) continue;
+    const other = edge.source === center.id ? edge.target : edge.source;
+    const priority = relationPriority[edge.relationKind || 'structured'] ?? 2;
+    focusPriority.set(other, Math.min(focusPriority.get(other) ?? 99, priority));
+  }
+  const directIds = [...(adjacency.get(center.id) || [])].sort(
+    (left, right) => (focusPriority.get(left) ?? 99) - (focusPriority.get(right) ?? 99),
+  );
+  const directTotal = directIds.length;
+  const nearIds = new Set(directIds.slice(0, 18));
+  const farPool = new Set<string>();
+  for (const nearId of nearIds) {
+    for (const secondId of adjacency.get(nearId) || []) {
+      if (secondId !== center.id && !nearIds.has(secondId)) farPool.add(secondId);
+    }
+  }
+  const farIds = new Set([...farPool].slice(0, 26));
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+  const nearNodes = [...nearIds].map((id) => byId.get(id)).filter((node): node is GraphNode => Boolean(node));
+  const farNodes = [...farIds].map((id) => byId.get(id)).filter((node): node is GraphNode => Boolean(node));
+  const centerX = graph.world.width / 2;
+  const centerY = graph.world.height / 2;
+  const nodes: NetworkLayoutNode[] = [{ ...center, renderX: centerX, renderY: centerY, distance: 0 }];
+  nearNodes.forEach((node, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, nearNodes.length);
+    nodes.push({
+      ...node,
+      renderX: centerX + Math.cos(angle) * 285,
+      renderY: centerY + Math.sin(angle) * 205,
+      distance: 1,
+    });
+  });
+  farNodes.forEach((node, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, farNodes.length) + 0.12;
+    const distance = 408 + (index % 2) * 18;
+    nodes.push({
+      ...node,
+      renderX: centerX + Math.cos(angle) * distance,
+      renderY: centerY + Math.sin(angle) * distance * 0.72,
+      distance: 2,
+    });
+  });
+  const visibleIds = new Set(nodes.map((node) => node.id));
+  const edges = graph.edges.filter(
+    (edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target),
+  );
+  return { centerId: center.id, nodes, edges, nearIds, farIds, directTotal };
+}
+
+function buildGlobalNetworkLayout(graph: ExploreData['graph']) {
+  const centerX = graph.world.width / 2;
+  const centerY = graph.world.height / 2;
+  const nodes: NetworkLayoutNode[] = [];
+  const positions = new Map<string, { x: number; y: number }>();
+  const categories = graph.nodes
+    .filter((node) => node.kind === 'category')
+    .sort((left, right) => left.id.localeCompare(right.id));
+  const projects = graph.nodes.filter((node) => node.kind === 'project');
+  const inheritors = graph.nodes.filter((node) => node.kind === 'inheritor');
+  const regions = graph.nodes
+    .filter((node) => node.kind === 'region')
+    .sort((left, right) => left.label.localeCompare(right.label, 'zh-CN'));
+
+  const projectCategory = new Map<string, string>();
+  for (const edge of graph.edges) {
+    if (edge.type === 'category') projectCategory.set(edge.source, edge.target);
+  }
+  const projectsByCategory = new Map<string, GraphNode[]>();
+  for (const category of categories) projectsByCategory.set(category.id, []);
+  for (const project of projects) {
+    const categoryId = projectCategory.get(project.id) || categories[0]?.id || '';
+    if (categoryId && projectsByCategory.has(categoryId)) {
+      projectsByCategory.get(categoryId)?.push(project);
+    }
+  }
+
+  const categoryAnchors = new Map<string, { x: number; y: number; angle: number }>();
+  categories.forEach((category, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, categories.length);
+    const x = centerX + Math.cos(angle) * 190;
+    const y = centerY + Math.sin(angle) * 112;
+    categoryAnchors.set(category.id, { x, y, angle });
+    positions.set(category.id, { x, y });
+    nodes.push({ ...category, renderX: x, renderY: y, distance: 0 });
+  });
+
+  const layerRadii = [
+    { rx: 330, ry: 200 },
+    { rx: 405, ry: 250 },
+    { rx: 470, ry: 290 },
+  ];
+  const sectorSpan = (Math.PI * 26) / 180;
+  const projectPositions = new Map<string, { x: number; y: number }>();
+  for (const category of categories) {
+    const list = projectsByCategory.get(category.id) || [];
+    const anchor = categoryAnchors.get(category.id);
+    if (!list.length || !anchor) continue;
+    const layerCount = list.length <= 6 ? 1 : list.length <= 12 ? 2 : 3;
+    const layerSizes: number[] = [];
+    let remaining = list.length;
+    for (let layer = 0; layer < layerCount; layer += 1) {
+      const size = Math.ceil(remaining / (layerCount - layer));
+      layerSizes.push(size);
+      remaining -= size;
+    }
+    let cursor = 0;
+    layerSizes.forEach((size, layer) => {
+      const radii = layerRadii[Math.min(layer, layerRadii.length - 1)];
+      for (let slot = 0; slot < size; slot += 1) {
+        const project = list[cursor];
+        cursor += 1;
+        if (!project) continue;
+        const offset = size > 1 ? (slot / (size - 1) - 0.5) * sectorSpan : 0;
+        const angle = anchor.angle + offset;
+        const x = centerX + Math.cos(angle) * radii.rx;
+        const y = centerY + Math.sin(angle) * radii.ry;
+        projectPositions.set(project.id, { x, y });
+        positions.set(project.id, { x, y });
+        nodes.push({ ...project, renderX: x, renderY: y, distance: layer + 1 });
+      }
+    });
+  }
+
+  const unplacedProjects = projects.filter((project) => !positions.has(project.id));
+  unplacedProjects.forEach((project, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, unplacedProjects.length);
+    const x = centerX + Math.cos(angle) * 330;
+    const y = centerY + Math.sin(angle) * 200;
+    projectPositions.set(project.id, { x, y });
+    positions.set(project.id, { x, y });
+    nodes.push({ ...project, renderX: x, renderY: y, distance: 1 });
+  });
+
+  const peopleByProject = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.type !== 'inheritance' || !projectPositions.has(edge.source)) continue;
+    const people = peopleByProject.get(edge.source) || [];
+    if (!people.includes(edge.target)) people.push(edge.target);
+    peopleByProject.set(edge.source, people);
+  }
+  const personHomeProject = new Map<string, string>();
+  for (const [projectId, people] of peopleByProject) {
+    for (const personId of people) {
+      if (!personHomeProject.has(personId)) personHomeProject.set(personId, projectId);
+    }
+  }
+  const peopleByHome = new Map<string, string[]>();
+  for (const person of inheritors) {
+    const home = personHomeProject.get(person.id);
+    if (!home) continue;
+    const list = peopleByHome.get(home) || [];
+    list.push(person.id);
+    peopleByHome.set(home, list);
+  }
+
+  inheritors.forEach((person, index) => {
+    const homeId = personHomeProject.get(person.id);
+    const home = homeId ? projectPositions.get(homeId) : null;
+    let x: number;
+    let y: number;
+    if (home && homeId) {
+      const dx = home.x - centerX;
+      const dy = home.y - centerY;
+      const length = Math.hypot(dx, dy) || 1;
+      const ux = dx / length;
+      const uy = dy / length;
+      const peers = peopleByHome.get(homeId) || [person.id];
+      const slot = Math.max(0, peers.indexOf(person.id));
+      const tangent = (slot - (peers.length - 1) / 2) * 24;
+      x = home.x + ux * 30 - uy * tangent;
+      y = home.y + uy * 30 + ux * tangent;
+    } else {
+      const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, inheritors.length);
+      x = centerX + Math.cos(angle) * 82;
+      y = centerY + Math.sin(angle) * 48;
+    }
+    positions.set(person.id, { x, y });
+    nodes.push({ ...person, renderX: x, renderY: y, distance: 4 });
+  });
+
+  regions.forEach((region, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, regions.length);
+    const x = centerX + Math.cos(angle) * 650;
+    const y = centerY + Math.sin(angle) * 360;
+    positions.set(region.id, { x, y });
+    nodes.push({ ...region, renderX: x, renderY: y, distance: 5 });
+  });
+
+  const placedIds = new Set(nodes.map((node) => node.id));
+  for (const node of graph.nodes) {
+    if (placedIds.has(node.id)) continue;
+    const index = placedIds.size;
+    const angle = index * 2.39996;
+    const x = centerX + Math.cos(angle) * 86;
+    const y = centerY + Math.sin(angle) * 52;
+    positions.set(node.id, { x, y });
+    nodes.push({ ...node, renderX: x, renderY: y, distance: 0 });
+  }
+
+  const kindById = new Map(graph.nodes.map((node) => [node.id, node.kind]));
+  const inheritorIds = new Set(inheritors.map((node) => node.id));
+  for (let iteration = 0; iteration < 28; iteration += 1) {
+    for (const personId of inheritorIds) {
+      const person = positions.get(personId);
+      if (!person) continue;
+      let nextX = person.x;
+      let nextY = person.y;
+      for (const [otherId, other] of positions) {
+        if (otherId === personId) continue;
+        const otherKind = kindById.get(otherId);
+        const minDistance =
+          otherKind === 'category' ? 48 : otherKind === 'region' ? 36 : otherKind === 'inheritor' ? 29 : 29;
+        let dx = nextX - other.x;
+        let dy = nextY - other.y;
+        let distance = Math.hypot(dx, dy);
+        if (distance >= minDistance) continue;
+        if (distance < 0.001) {
+          dx = 0.01;
+          dy = 0.01;
+          distance = 0.0142;
+        }
+        const push = (minDistance - distance) * 0.58;
+        nextX += (dx / distance) * push;
+        nextY += (dy / distance) * push;
+      }
+      positions.set(personId, { x: nextX, y: nextY });
+    }
+  }
+  for (const node of nodes) {
+    if (!inheritorIds.has(node.id)) continue;
+    const position = positions.get(node.id);
+    if (!position) continue;
+    node.renderX = position.x;
+    node.renderY = position.y;
+  }
+
+  return {
+    centerId: '',
+    nodes,
+    edges: graph.edges,
+    nearIds: new Set<string>(),
+    farIds: new Set<string>(),
+    directTotal: graph.edges.length,
+  };
+}
+
+function starPath(cx: number, cy: number, radius: number) {
+  const points: string[] = [];
+  for (let index = 0; index < 8; index += 1) {
+    const angle = -Math.PI / 2 + (index * Math.PI) / 4;
+    const pointRadius = index % 2 === 0 ? radius : radius * 0.42;
+    points.push(`${index === 0 ? 'M' : 'L'} ${cx + Math.cos(angle) * pointRadius} ${cy + Math.sin(angle) * pointRadius}`);
+  }
+  return `${points.join(' ')} Z`;
+}
 
 const BACK_STARS = Array.from({ length: 150 }, (_, index) => ({
   x: 28 + ((index * 173) % 1140),
@@ -201,7 +499,10 @@ function buildRegionProjectPositions(star: ExploreData['star']) {
 export default function ExplorePage() {
   const [params, setParams] = useSearchParams();
   const initialLens = params.get('lens');
-  const lens: Lens = initialLens === 'project' || initialLens === 'person' ? initialLens : 'region';
+  const lens: Lens =
+    initialLens === 'project' || initialLens === 'person' || initialLens === 'network'
+      ? initialLens
+      : 'region';
   const scopeParam = params.get('scope');
   const scope: ExploreScope =
     scopeParam === 'all' || scopeParam === 'curated' ? scopeParam : 'official';
@@ -210,9 +511,13 @@ export default function ExplorePage() {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selection, setSelection] = useState<Selection>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(
+    () => !(lens === 'network' && !params.get('project') && !params.get('inheritor')),
+  );
   const [quickFilter, setQuickFilter] = useState('all');
   const [activeCategoryId, setActiveCategoryId] = useState('');
+  const [selectedEdgeId, setSelectedEdgeId] = useState('');
+  const [hoverEdgeId, setHoverEdgeId] = useState('');
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const [showGuide, setShowGuide] = useState(() => {
@@ -249,7 +554,7 @@ export default function ExplorePage() {
   usePageMeta({
     title: '非遗探索',
     description:
-      '从地域星图、项目星群与人物星群三个视角探索中国非物质文化遗产，查看项目、地区与传承之间的关系。',
+      '从地域星图、项目星群、人物星群与关系网络四个视角探索中国非物质文化遗产，查看项目、地区与传承之间的关系。',
   });
 
   useEffect(
@@ -296,7 +601,29 @@ export default function ExplorePage() {
     nextParams.delete('project');
     nextParams.delete('inheritor');
     setParams(nextParams);
+    if (next === 'network') {
+      setPanelOpen(false);
+    }
     setSelection(null);
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
+    setKeyword('');
+    setQuickFilter('all');
+    setActiveCategoryId('');
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  const setExploreScope = (next: ExploreScope) => {
+    const nextParams = new URLSearchParams(params);
+    nextParams.set('scope', next);
+    nextParams.delete('project');
+    nextParams.delete('inheritor');
+    setParams(nextParams, { replace: true });
+    if (lens === 'network') setPanelOpen(false);
+    setSelection(null);
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
     setKeyword('');
     setQuickFilter('all');
     setActiveCategoryId('');
@@ -308,6 +635,22 @@ export default function ExplorePage() {
     if (!query.data) return;
     const projectId = Number(params.get('project'));
     const inheritorId = Number(params.get('inheritor'));
+
+    if (lens === 'network') {
+      const focusId =
+        Number.isFinite(projectId) && projectId > 0
+          ? `p:${projectId}`
+          : Number.isFinite(inheritorId) && inheritorId > 0
+            ? `i:${inheritorId}`
+            : '';
+      if (!focusId) return;
+      const node = query.data.graph.nodes.find((item) => item.id === focusId);
+      if (!node) return;
+      setSelectedEdgeId('');
+      setSelection({ kind: 'graph', node });
+      setPanelOpen(true);
+      return;
+    }
 
     if (lens === 'region' && Number.isFinite(projectId) && projectId > 0) {
       const node = query.data.star.nodes.find((item) => item.id === projectId);
@@ -458,18 +801,69 @@ export default function ExplorePage() {
     return result.slice(0, 8);
   }, [deferredKeyword, query.data]);
 
+  const selectedNetworkId =
+    selection?.kind === 'graph'
+      ? selection.node.id
+      : selection?.kind === 'project'
+        ? `p:${selection.node.id}`
+        : '';
+  const networkFocusId = selectedNetworkId;
+  const networkLayout = useMemo(
+    () => {
+      if (!query.data) {
+        return {
+          centerId: '',
+          nodes: [] as NetworkLayoutNode[],
+          edges: [] as GraphEdge[],
+          nearIds: new Set<string>(),
+          farIds: new Set<string>(),
+          directTotal: 0,
+        };
+      }
+      return networkFocusId
+        ? buildNetworkLayout(query.data.graph, networkFocusId)
+        : buildGlobalNetworkLayout(query.data.graph);
+    },
+    [networkFocusId, query.data],
+  );
+
   if (query.isPending) return <LoadingState label="正在展开非遗星图…" />;
   if (query.isError) return <ErrorState error={query.error} />;
 
   const copy = LENS_COPY[lens];
   const star = query.data.star;
   const graph = query.data.graph;
+  const networkOverview = lens === 'network' && !networkFocusId;
+  const networkRegionTotal = graph.nodes.filter((node) => node.kind === 'region').length;
   const world = lens === 'region' ? star.world : graph.world;
   const viewWidth = world.width / zoom;
   const viewHeight = world.height / zoom;
   const viewX = world.width / 2 - viewWidth / 2 + pan.x;
   const viewY = world.height / 2 - viewHeight / 2 + pan.y;
   const graphById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const networkNodeMap = new Map(networkLayout.nodes.map((node) => [node.id, node]));
+  const networkNearOrder = new Map([...networkLayout.nearIds].map((id, index) => [id, index]));
+  const selectedEdge = selectedEdgeId
+    ? graph.edges.find((edge) => edge.id === selectedEdgeId) || null
+    : null;
+  const selectedEdgeSource = selectedEdge ? networkNodeMap.get(selectedEdge.source) || graphById.get(selectedEdge.source) : null;
+  const selectedEdgeTarget = selectedEdge ? networkNodeMap.get(selectedEdge.target) || graphById.get(selectedEdge.target) : null;
+  const selectedEdgeTitle = selectedEdgeSource && selectedEdgeTarget
+    ? `${selectedEdgeSource.label} — ${selectedEdgeTarget.label}`
+    : '';
+  const selectedEdgeDescription = selectedEdge
+    ? selectedEdge.relationKind === 'verified'
+      ? '依据国家非遗网项目与代表性传承人条目，属于官方项目—传承人关联。'
+      : selectedEdge.relationKind === 'structured'
+        ? '来自项目档案的门类或申报地区字段，属于结构化归类关系，不等同于人物或机构传承关系。'
+        : selectedEdge.relationKind === 'example'
+          ? '属于平台教学示例关系，尚未经过官方核实。'
+          : '来自平台人工知识条目。'
+    : '';
+  const selectedEdgeSources = [selectedEdgeSource, selectedEdgeTarget].filter(
+    (node): node is GraphNode =>
+      Boolean(node?.sourceUrl && /^https?:\/\//i.test(node.sourceUrl)),
+  );
   const selectedProject = selection?.kind === 'project' ? selection.node : null;
   const selectedProvince = selection?.kind === 'province' ? selection.node : null;
   const selectedGraph = selection?.kind === 'graph' ? selection.node : null;
@@ -581,7 +975,7 @@ export default function ExplorePage() {
   };
 
   const beginDrag = (event: React.PointerEvent<SVGSVGElement>) => {
-    if ((event.target as Element).closest('.star-entity, .star-hub')) return;
+    if ((event.target as Element).closest('.star-entity, .star-hub, .network-node, .network-edge-hit')) return;
     cancelAnimationFrame(viewAnimationRef.current);
     window.clearTimeout(viewFallbackRef.current);
     const rect = event.currentTarget.getBoundingClientRect();
@@ -668,11 +1062,46 @@ export default function ExplorePage() {
     nextParams.delete('inheritor');
     setParams(nextParams, { replace: true });
     setSelection({ kind: 'graph', node: project });
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
     setPanelOpen(true);
     setKeyword('');
     setQuickFilter('all');
     setActiveCategoryId('');
     animateView(1, { x: 0, y: 0 }, 260);
+  };
+
+  const jumpToNetwork = (node: GraphNode) => {
+    const nextParams = new URLSearchParams(params);
+    nextParams.set('lens', 'network');
+    if (node.kind === 'project') {
+      nextParams.set('project', node.id.replace(/^p:/, ''));
+      nextParams.delete('inheritor');
+    } else if (node.kind === 'inheritor') {
+      nextParams.set('inheritor', node.id.replace(/^i:/, ''));
+      nextParams.delete('project');
+    } else {
+      nextParams.delete('project');
+      nextParams.delete('inheritor');
+    }
+    setParams(nextParams, { replace: true });
+    setSelection({ kind: 'graph', node });
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
+    setHoverInfo(null);
+    setPanelOpen(true);
+    setKeyword('');
+    setQuickFilter('all');
+    setActiveCategoryId('');
+    animateView(1, { x: 0, y: 0 }, 260);
+  };
+
+  const openNetworkNode = (node: GraphNode) => {
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
+    setHoverInfo(null);
+    setSelection({ kind: 'graph', node });
+    setPanelOpen(true);
   };
 
   const showHover = (
@@ -703,6 +1132,8 @@ export default function ExplorePage() {
     setKeyword(item.label);
     setSearchFocused(false);
     setSelection(null);
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
     setPanelOpen(true);
     setQuickFilter('all');
     setActiveCategoryId('');
@@ -809,13 +1240,34 @@ export default function ExplorePage() {
     );
   };
 
+  const resetNetworkFocus = () => {
+    const nextParams = new URLSearchParams(params);
+    nextParams.delete('project');
+    nextParams.delete('inheritor');
+    setParams(nextParams, { replace: true });
+    setSelection(null);
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
+    setHoverInfo(null);
+    setPanelOpen(false);
+    setKeyword('');
+    resetView();
+  };
+
   const resetExplorer = () => {
     clearRouteTimers();
+    const nextParams = new URLSearchParams(params);
+    nextParams.delete('project');
+    nextParams.delete('inheritor');
+    setParams(nextParams, { replace: true });
     setActiveRoute('');
     setKeyword('');
     setQuickFilter('all');
     setActiveCategoryId('');
     setSelection(null);
+    setSelectedEdgeId('');
+    setHoverEdgeId('');
+    setHoverInfo(null);
     setPanelOpen(true);
     resetView();
     setResetNotice(true);
@@ -893,7 +1345,9 @@ export default function ExplorePage() {
                     ? `${star.meta.provinceTotal} 个星区`
                     : value === 'project'
                       ? `${graph.meta.projectTotal} 颗星`
-                      : `${graph.meta.inheritorTotal} 位`}
+                      : value === 'person'
+                        ? `${graph.meta.inheritorTotal} 位`
+                        : `${graph.meta.edgeTotal} 条`}
                 </em>
               </button>
             );
@@ -901,6 +1355,18 @@ export default function ExplorePage() {
         </nav>
 
         <section className="explore-toolbar" aria-label="探索工具">
+          <label className="explore-scope-select">
+            <span>范围</span>
+            <select
+              value={scope}
+              onChange={(event) => setExploreScope(event.target.value as ExploreScope)}
+              aria-label="选择探索数据范围"
+            >
+              <option value="official">官方名录 · 100 项</option>
+              <option value="curated">国赛精选 · 15 项</option>
+              <option value="all">全站含示例 · 157 项</option>
+            </select>
+          </label>
           <div className="explore-search-wrap">
             <label className="explore-search">
               <span>寻迹</span>
@@ -997,6 +1463,25 @@ export default function ExplorePage() {
                   onClick={() => setQuickFilter((value) => (value === 'gap' ? 'all' : 'gap'))}
                 >
                   档案待补
+                </button>
+              </>
+            ) : lens === 'network' ? (
+              <>
+                <button
+                  type="button"
+                  className={networkOverview ? 'is-active' : ''}
+                  onClick={resetNetworkFocus}
+                >
+                  关系全景
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEdgeId('');
+                    setPanelOpen(true);
+                  }}
+                >
+                  {networkOverview ? '查看关系说明' : '查看节点档案'}
                 </button>
               </>
             ) : (
@@ -1097,6 +1582,14 @@ export default function ExplorePage() {
                         <span>› {truncate(selectedGraph.label, 14)}</span>
                       ) : null}
                     </>
+                  ) : lens === 'network' ? (
+                    <>
+                      <button type="button" onClick={resetNetworkFocus}>
+                        关系全景
+                      </button>
+                      {selectedGraph ? <span>› {truncate(selectedGraph.label, 14)}</span> : null}
+                      {selectedEdge ? <span>› {selectedEdge.relationLabel || '关系依据'}</span> : null}
+                    </>
                   ) : (
                     <>
                       <button
@@ -1115,22 +1608,45 @@ export default function ExplorePage() {
               </div>
               <div className="visual-head-tools">
                 <div className="visual-legend">
-                  <span>
-                    <i className="legend-star" />
-                    项目 / 人物
-                  </span>
-                  <span>
-                    <i className="legend-hub" />
-                    星群中心
-                  </span>
-                  <span>
-                    <i className="legend-archive" />
-                    档案环
-                  </span>
-                  <span>
-                    <i className="legend-gap" />
-                    缺环
-                  </span>
+                  {lens === 'network' ? (
+                    <>
+                      <span>
+                        <i className="shape-square" />
+                        项目
+                      </span>
+                      <span>
+                        <i className="shape-star">✦</i>
+                        人物
+                      </span>
+                      <span>
+                        <i className="legend-hub" />
+                        门类
+                      </span>
+                      <span>
+                        <i className="shape-circle" />
+                        地区
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        <i className="legend-star" />
+                        项目 / 人物
+                      </span>
+                      <span>
+                        <i className="legend-hub" />
+                        星群中心
+                      </span>
+                      <span>
+                        <i className="legend-archive" />
+                        档案环
+                      </span>
+                      <span>
+                        <i className="legend-gap" />
+                        缺环
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -1138,16 +1654,18 @@ export default function ExplorePage() {
             <div
               ref={shellRef}
               className={`star-shell ${
-                lens === 'person'
-                  ? 'is-person'
-                  : lens === 'region'
-                    ? 'is-region-3d'
-                    : 'is-project-3d'
+                lens === 'network'
+                  ? 'is-network'
+                  : lens === 'person'
+                    ? 'is-person'
+                    : lens === 'region'
+                      ? 'is-region-3d'
+                      : 'is-project-3d'
               }`}
               onClick={(event) => {
                 if (lens === 'person' || suppressCloseRef.current) return;
                 const target = event.target as Element;
-                if (target.closest('button, a, .star-entity, .star-hub')) return;
+                if (target.closest('button, a, .star-entity, .star-hub, .network-node, .network-edge-hit, .network-edge-label')) return;
                 setPanelOpen(false);
               }}
             >
@@ -1164,7 +1682,7 @@ export default function ExplorePage() {
                   className="star-svg"
                   viewBox={`${viewX} ${viewY} ${viewWidth} ${viewHeight}`}
                   role="img"
-                  aria-label={`${copy.title}，${lens === 'region' ? (showRegionProjects ? visibleProjects.length : visibleProvinces.length) : lens === 'project' ? (showProjectStars ? decagonLayout.projects.length : decagonLayout.categories.length) : personNodes.length} 个可见节点`}
+                  aria-label={`${copy.title}，${lens === 'region' ? (showRegionProjects ? visibleProjects.length : visibleProvinces.length) : lens === 'project' ? (showProjectStars ? decagonLayout.projects.length : decagonLayout.categories.length) : lens === 'network' ? networkLayout.nodes.length : personNodes.length} 个可见节点`}
                   onPointerDown={beginDrag}
                   onPointerMove={moveDrag}
                   onPointerUp={() => {
@@ -1206,7 +1724,217 @@ export default function ExplorePage() {
                   ))}
                 </g>
 
-                {lens === 'region' ? (
+                {lens === 'network' ? (
+                  <>
+                    <g className={`network-orbits${networkOverview ? ' is-overview' : ''}`} aria-hidden="true">
+                      {networkOverview ? (
+                        <>
+                          <ellipse className="network-orbit is-category" cx={graph.world.width / 2} cy={graph.world.height / 2} rx="190" ry="112" />
+                          <ellipse className="network-orbit is-project" cx={graph.world.width / 2} cy={graph.world.height / 2} rx="405" ry="250" />
+                          <ellipse className="network-orbit is-region" cx={graph.world.width / 2} cy={graph.world.height / 2} rx="650" ry="360" />
+                          <path d={`M90 ${graph.world.height / 2}H${graph.world.width - 90}M${graph.world.width / 2} 70V${graph.world.height - 70}`} />
+                        </>
+                      ) : (
+                        <>
+                          <circle cx={graph.world.width / 2} cy={graph.world.height / 2} r="285" />
+                          <circle cx={graph.world.width / 2} cy={graph.world.height / 2} r="420" />
+                          <circle cx={graph.world.width / 2} cy={graph.world.height / 2} r="70" />
+                          <path d={`M80 ${graph.world.height / 2}H${graph.world.width - 80}M${graph.world.width / 2} 60V${graph.world.height - 60}`} />
+                        </>
+                      )}
+                    </g>
+                    {networkOverview ? (
+                      <g className="network-overview-core" aria-hidden="true">
+                        <circle cx={graph.world.width / 2} cy={graph.world.height / 2} r="84" />
+                        <text className="network-core-title" x={graph.world.width / 2} y={graph.world.height / 2 - 4}>
+                          非遗关系总览
+                        </text>
+                        <text className="network-core-meta" x={graph.world.width / 2} y={graph.world.height / 2 + 20}>
+                          {graph.meta.projectTotal} 项 · {graph.meta.inheritorTotal} 人 · {networkRegionTotal} 地区
+                        </text>
+                      </g>
+                    ) : null}
+                    <g className="network-edges">
+                      {networkLayout.edges.map((edge) => {
+                        const a = networkNodeMap.get(edge.source);
+                        const b = networkNodeMap.get(edge.target);
+                        if (!a || !b) return null;
+                        const selected = selectedEdgeId === edge.id;
+                        const hovered = hoverEdgeId === edge.id;
+                        return (
+                          <g key={edge.id}>
+                            <line
+                              className={`network-edge is-${edge.relationKind || 'structured'} is-${edge.type}${networkOverview ? ' is-overview' : ''}${selected ? ' is-selected' : ''}${hovered ? ' is-hover' : ''}${selectedEdgeId && !selected ? ' is-dim' : ''}`}
+                              x1={a.renderX}
+                              y1={a.renderY}
+                              x2={b.renderX}
+                              y2={b.renderY}
+                            />
+                            <line
+                              className="network-edge-hit"
+                              x1={a.renderX}
+                              y1={a.renderY}
+                              x2={b.renderX}
+                              y2={b.renderY}
+                              onMouseEnter={() => setHoverEdgeId(edge.id)}
+                              onMouseLeave={() => setHoverEdgeId('')}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedEdgeId(edge.id);
+                                setHoverEdgeId(edge.id);
+                                setPanelOpen(true);
+                              }}
+                            >
+                              <title>{`${edge.relationLabel || '关系'}：${a.label} — ${b.label}`}</title>
+                            </line>
+                            {selected || hovered ? (
+                              <text
+                                className="network-edge-label"
+                                x={(a.renderX + b.renderX) / 2}
+                                y={(a.renderY + b.renderY) / 2 - 7}
+                              >
+                                {edge.relationLabel || '结构关系'}
+                              </text>
+                            ) : null}
+                          </g>
+                        );
+                      })}
+                    </g>
+                    <g className="network-nodes">
+                      {networkLayout.nodes.map((node) => {
+                        const active = networkFocusId === node.id;
+                        const near = networkLayout.nearIds.has(node.id);
+                        const far = networkLayout.farIds.has(node.id);
+                        const nearIndex = networkNearOrder.get(node.id) ?? -1;
+                        const showLabel = networkOverview
+                          ? node.kind === 'category' || node.kind === 'region'
+                          : active ||
+                            (near && (networkLayout.nearIds.size <= 10 || nearIndex % 2 === 0));
+                        const radius = networkOverview
+                          ? node.kind === 'category'
+                            ? 21
+                            : node.kind === 'project'
+                              ? 10
+                              : node.kind === 'inheritor'
+                                ? 9
+                                : node.kind === 'region'
+                                  ? 14
+                                  : 11
+                          : node.kind === 'category'
+                            ? 23
+                            : node.kind === 'project'
+                              ? 16
+                              : node.kind === 'inheritor'
+                                ? 15
+                                : 18;
+                        let labelX = node.renderX;
+                        let labelY = node.renderY - radius - 12;
+                        let labelAnchor: 'start' | 'middle' | 'end' = 'middle';
+                        if (networkOverview && node.kind === 'region') {
+                          const dx = node.renderX - graph.world.width / 2;
+                          const dy = node.renderY - graph.world.height / 2;
+                          if (dx > 330) {
+                            labelAnchor = 'start';
+                            labelX = node.renderX + radius + 9;
+                            labelY = node.renderY + 5;
+                          } else if (dx < -330) {
+                            labelAnchor = 'end';
+                            labelX = node.renderX - radius - 9;
+                            labelY = node.renderY + 5;
+                          } else {
+                            labelY = node.renderY + (dy < 0 ? -radius - 10 : radius + 18);
+                          }
+                        }
+                        const meta =
+                          node.kind === 'project'
+                            ? `${node.levelName || '项目'} · ${node.categoryName || '未分类'}`
+                            : node.kind === 'inheritor'
+                              ? `${node.levelName || '传承人'} · ${node.regionLabel || '地区待补'}`
+                              : node.kind === 'category'
+                                ? '非遗门类'
+                                : node.kind === 'region'
+                                  ? '申报地区'
+                                  : '知识条目';
+                        return (
+                          <g
+                            className={`network-node is-${node.kind}${networkOverview ? ' is-overview' : ''}${active ? ' is-center' : ''}${near ? ' is-near' : ''}${far ? ' is-far' : ''}`}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`${node.label}，${meta}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openNetworkNode(node);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                openNetworkNode(node);
+                              }
+                            }}
+                            onMouseEnter={(event) =>
+                              showHover(event, node.label, meta, node.kind === 'inheritor' ? 'person' : node.kind === 'project' ? 'project' : 'place')
+                            }
+                            onMouseMove={(event) =>
+                              showHover(event, node.label, meta, node.kind === 'inheritor' ? 'person' : node.kind === 'project' ? 'project' : 'place')
+                            }
+                            onMouseLeave={clearHover}
+                            key={node.id}
+                          >
+                            <title>{`${node.label} · ${meta}`}</title>
+                            <circle
+                              className="network-node-halo"
+                              cx={node.renderX}
+                              cy={node.renderY}
+                              r={radius * (active ? 3.4 : near ? 2.4 : networkOverview ? 2.2 : 1.8)}
+                              fill={node.color}
+                            />
+                            {node.kind === 'inheritor' ? (
+                              <path className="network-node-body" d={starPath(node.renderX, node.renderY, radius * 1.35)} fill={node.color} />
+                            ) : node.kind === 'category' ? (
+                              <rect
+                                className="network-node-body"
+                                x={node.renderX - radius}
+                                y={node.renderY - radius}
+                                width={radius * 2}
+                                height={radius * 2}
+                                fill={node.color}
+                                transform={`rotate(45 ${node.renderX} ${node.renderY})`}
+                              />
+                            ) : node.kind === 'project' ? (
+                              <rect
+                                className="network-node-body"
+                                x={node.renderX - radius}
+                                y={node.renderY - radius}
+                                width={radius * 2}
+                                height={radius * 2}
+                                rx="3"
+                                fill={node.color}
+                              />
+                            ) : (
+                              <circle className="network-node-body" cx={node.renderX} cy={node.renderY} r={radius} fill={node.color} />
+                            )}
+                            <circle
+                              className="network-node-hit"
+                              cx={node.renderX}
+                              cy={node.renderY}
+                              r={networkOverview ? Math.max(radius * 1.9, 12) : Math.max(radius * 2.05, 28)}
+                            />
+                            {showLabel ? (
+                              <text
+                                className={`network-node-label${active ? ' is-center' : ''}`}
+                                x={labelX}
+                                y={labelY}
+                                textAnchor={labelAnchor}
+                              >
+                                {truncate(node.label, active ? 15 : 10)}
+                              </text>
+                            ) : null}
+                          </g>
+                        );
+                      })}
+                    </g>
+                  </>
+                ) : lens === 'region' ? (
                   <>
                     <g>
                       {visibleProvinces.map((province) => (
@@ -1702,50 +2430,81 @@ export default function ExplorePage() {
                         ? showProjectStars
                           ? decagonLayout.projects.length
                           : decagonLayout.categories.length
-                        : personNodes.length}
+                        : lens === 'network'
+                          ? networkLayout.nodes.length
+                          : personNodes.length}
                   </b>{' '}
                   个节点
+                  {lens === 'network' && networkOverview ? (
+                    <>
+                      {' · '}
+                      <b>{networkLayout.edges.length}</b> 条关系
+                    </>
+                  ) : null}
                 </span>
                 <span>
                   {lens === 'person'
                     ? '拖拽旋转 · 悬停查看人物 · 点击打开档案'
-                    : lens === 'region' && !showRegionProjects
-                      ? '已按省级聚合 · 放大或点击省区展开项目'
-                      : lens === 'project' && !showProjectStars
-                        ? '已按门类聚合 · 点击门类或放大展开项目'
-                        : '拖拽平移 · 滚轮缩放 · 点击星点查看档案'}
+                    : lens === 'network'
+                      ? networkOverview
+                        ? '全量关系已展开 · 点击节点聚焦一跳 · 点击连线查看依据'
+                        : networkLayout.directTotal > networkLayout.nearIds.size
+                          ? `中心共 ${networkLayout.directTotal} 条直接关系，已优先展示 ${networkLayout.nearIds.size} 条`
+                          : '点击节点聚焦一跳关系 · 点击连线查看关系依据'
+                      : lens === 'region' && !showRegionProjects
+                        ? '已按省级聚合 · 放大或点击省区展开项目'
+                        : lens === 'project' && !showProjectStars
+                          ? '已按门类聚合 · 点击门类或放大展开项目'
+                          : '拖拽平移 · 滚轮缩放 · 点击星点查看档案'}
                 </span>
               </div>
-              <div className="star-legend-strip" aria-label="星图图例">
-                {(lens === 'person'
-                  ? Object.entries(LEVEL_COLORS).map(([label, color]) => ({ label, color }))
-                  : star.categories.map((category) => ({
-                      label: category.name,
-                      color: category.color,
-                    }))
-                ).map((item) => (
-                  <i
-                    className="star-legend-dot"
-                    style={{ background: item.color }}
-                    title={item.label}
-                    key={item.label}
-                  />
-                ))}
-                <span className="star-legend-separator" />
-                <span className="star-shape-key"><i className="shape-circle" />地区</span>
-                <span className="star-shape-key"><i className="shape-square" />项目</span>
-                <span className="star-shape-key"><i className="shape-star">✦</i>人物</span>
-                <span className="star-legend-separator" />
-                <i className="star-legend-archive" title="档案完整度" />
-                <span>档案环</span>
-                <i className="star-legend-gap" title="传承人缺环" />
-                <span>缺环</span>
+              <div className={`star-legend-strip${lens === 'network' ? ' is-network' : ''}`} aria-label="星图图例">
+                {lens === 'network' ? (
+                  <>
+                    <span className="network-edge-key is-verified"><i />官方人物关联</span>
+                    <span className="network-edge-key is-structured"><i />门类 / 地区归类</span>
+                    {graph.meta.curatedRelationTotal ? (
+                      <span className="network-edge-key is-curated"><i />人工知识条目</span>
+                    ) : null}
+                    {graph.meta.exampleRelationTotal ? (
+                      <span className="network-edge-key is-example"><i />平台示例</span>
+                    ) : null}
+                    <span className="star-legend-separator" />
+                    <span>节点可点击 · 连线可查依据</span>
+                  </>
+                ) : (
+                  <>
+                    {(lens === 'person'
+                      ? Object.entries(LEVEL_COLORS).map(([label, color]) => ({ label, color }))
+                      : star.categories.map((category) => ({
+                          label: category.name,
+                          color: category.color,
+                        }))
+                    ).map((item) => (
+                      <i
+                        className="star-legend-dot"
+                        style={{ background: item.color }}
+                        title={item.label}
+                        key={item.label}
+                      />
+                    ))}
+                    <span className="star-legend-separator" />
+                    <span className="star-shape-key"><i className="shape-circle" />地区</span>
+                    <span className="star-shape-key"><i className="shape-square" />项目</span>
+                    <span className="star-shape-key"><i className="shape-star">✦</i>人物</span>
+                    <span className="star-legend-separator" />
+                    <i className="star-legend-archive" title="档案完整度" />
+                    <span>档案环</span>
+                    <i className="star-legend-gap" title="传承人缺环" />
+                    <span>缺环</span>
+                  </>
+                )}
               </div>
               {showGuide ? (
                 <div className="explore-guide" role="status">
                   <div>
                     <strong>星图操作</strong>
-                    <span>拖拽平移 · 滚轮缩放 · 点击星点查看详情</span>
+                    <span>{lens === 'network' ? '拖拽平移 · 滚轮缩放 · 点击节点追关系 · 点击连线看依据' : '拖拽平移 · 滚轮缩放 · 点击星点查看详情'}</span>
                   </div>
                   <button type="button" onClick={dismissGuide}>
                     知道了
@@ -1772,7 +2531,8 @@ export default function ExplorePage() {
                   <div>
                     <p className="explore-panel-kicker">EXPLORE DRAWER</p>
                     <h2>
-                      {drawerProject?.name ||
+                      {selectedEdgeTitle ||
+                        drawerProject?.name ||
                         selectedProvince?.name ||
                         selectedGraph?.label ||
                         copy.title}
@@ -1788,7 +2548,67 @@ export default function ExplorePage() {
                   </button>
                 </header>
                 <div className="explore-drawer-body">
-                  {drawerProject ? (
+                  {selectedEdge ? (
+                    <div className="explore-detail network-edge-detail">
+                      <p className="explore-detail-kind">关系详情</p>
+                      <h2 className="explore-detail-title">
+                        {selectedEdgeSource?.label || '未知节点'}
+                      </h2>
+                      <p className="explore-detail-sub">
+                        → {selectedEdgeTarget?.label || '未知节点'}
+                      </p>
+                      <div className="explore-detail-tags">
+                        <span className="explore-detail-tag">
+                          {selectedEdge.relationLabel || '结构关系'}
+                        </span>
+                      </div>
+                      <div className="network-relation-evidence">
+                        <strong>关系依据</strong>
+                        <p>{selectedEdgeDescription}</p>
+                      </div>
+                      {selectedEdgeSources.length ? (
+                        <div className="explore-detail-section">
+                          <h3>可追溯来源</h3>
+                          <div className="network-source-links">
+                            {selectedEdgeSources.map((node) => (
+                              <a
+                                href={node.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                key={`${node.id}-source`}
+                              >
+                                {node.label} · 查看来源 ↗
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      <div className="explore-cross-actions">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!selectedEdgeSource) return;
+                            setSelectedEdgeId('');
+                            setSelection({ kind: 'graph', node: selectedEdgeSource });
+                            setPanelOpen(true);
+                          }}
+                        >
+                          以起点为中心
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!selectedEdgeTarget) return;
+                            setSelectedEdgeId('');
+                            setSelection({ kind: 'graph', node: selectedEdgeTarget });
+                            setPanelOpen(true);
+                          }}
+                        >
+                          以终点为中心
+                        </button>
+                      </div>
+                    </div>
+                  ) : drawerProject ? (
                     <div className="explore-detail">
                       <p className="explore-detail-kind">非遗项目</p>
                       <h2 className="explore-detail-title">{drawerProject.name}</h2>
@@ -1878,6 +2698,15 @@ export default function ExplorePage() {
                         ) : null}
                         <button type="button" onClick={() => jumpToProject(drawerProject.id)}>
                           在项目星群定位
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const node = graphById.get(`p:${drawerProject.id}`);
+                            if (node) jumpToNetwork(node);
+                          }}
+                        >
+                          查看关系网络
                         </button>
                       </div>
                       <Link className="explore-detail-link" to={`/projects/${drawerProject.id}`}>
@@ -1981,8 +2810,8 @@ export default function ExplorePage() {
                               <p>暂未记录已发布关联项目。</p>
                             )}
                           </div>
-                          {selectedPersonProjects.length ? (
-                            <div className="explore-cross-actions">
+                          <div className="explore-cross-actions">
+                            {selectedPersonProjects.length ? (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1991,17 +2820,20 @@ export default function ExplorePage() {
                               >
                                 在项目星群查看
                               </button>
-                              <button
-                                type="button"
-                                disabled={!selectedPersonProvince}
-                                onClick={() => {
-                                  if (selectedPersonProvince) jumpToRegionByName(selectedPersonProvince);
-                                }}
-                              >
-                                在地域星图查看
-                              </button>
-                            </div>
-                          ) : null}
+                            ) : null}
+                            <button
+                              type="button"
+                              disabled={!selectedPersonProvince}
+                              onClick={() => {
+                                if (selectedPersonProvince) jumpToRegionByName(selectedPersonProvince);
+                              }}
+                            >
+                              在地域星图查看
+                            </button>
+                            <button type="button" onClick={() => jumpToNetwork(selectedGraph)}>
+                              查看关系网络
+                            </button>
+                          </div>
                           {selectedGraph.detailHref ? (
                             <Link className="explore-detail-link" to={selectedGraph.detailHref}>
                               查看完整人物档案 →
@@ -2053,6 +2885,9 @@ export default function ExplorePage() {
                             {selectedGraph.detailHref ? (
                               <Link to={selectedGraph.detailHref}>查看门类档案</Link>
                             ) : null}
+                            <button type="button" onClick={() => jumpToNetwork(selectedGraph)}>
+                              查看关系网络
+                            </button>
                           </div>
                         </>
                       ) : (
@@ -2065,9 +2900,15 @@ export default function ExplorePage() {
                     </div>
                   ) : (
                     <div className="explore-detail">
-                      <p className="explore-detail-kind">星群读法</p>
+                      <p className="explore-detail-kind">{lens === 'network' ? '关系读法' : '星群读法'}</p>
                       <h2 className="explore-detail-title">{copy.title}</h2>
-                      <p className="explore-detail-sub">{copy.summary}</p>
+                      <p className="explore-detail-sub">
+                        {lens === 'network'
+                          ? networkOverview
+                            ? '当前展开本范围全部门类、项目、传承人与地区；节点按门类向外出枝，点击任意节点可聚焦一跳关系，点击连线核对依据。'
+                            : '以当前项目、传承人或门类为中心，先看直接关联，再沿连线追到第二层；点击连线可核对关系依据和来源。'
+                          : copy.summary}
+                      </p>
                       <div className="explore-stat-grid">
                         <div className="explore-stat">
                           <dt>项目</dt>
@@ -2082,19 +2923,53 @@ export default function ExplorePage() {
                           <dd>{star.meta.provinceTotal}</dd>
                         </div>
                         <div className="explore-stat">
-                          <dt>官方人物关联</dt>
-                          <dd>{graph.meta.verifiedRelationTotal}</dd>
+                          <dt>{lens === 'network' ? '关系总数' : '官方人物关联'}</dt>
+                          <dd>{lens === 'network' ? graph.meta.edgeTotal : graph.meta.verifiedRelationTotal}</dd>
                         </div>
                       </div>
-                      <div className="explore-legend">
-                        {star.categories.map((category) => (
-                          <div className="explore-legend-row" key={category.id}>
-                            <i style={{ background: category.color }} />
-                            <span>{category.name}</span>
-                            <em>{category.total}</em>
+                      {lens === 'network' ? (
+                        <>
+                          <div className="network-read-note">
+                            关系分口径呈现：官方人物关联可直接追溯；门类、地区归类来自项目档案字段；教学示例单独标识，不与官方关系混算。
                           </div>
-                        ))}
-                      </div>
+                          <div className="explore-legend network-legend">
+                            <div className="explore-legend-row">
+                              <i className="network-legend-line is-verified" />
+                              <span>官方项目—传承人关联</span>
+                              <em>{graph.meta.verifiedRelationTotal}</em>
+                            </div>
+                            <div className="explore-legend-row">
+                              <i className="network-legend-line is-structured" />
+                              <span>门类 / 地区归类关系</span>
+                              <em>{graph.meta.structuredRelationTotal}</em>
+                            </div>
+                            {graph.meta.curatedRelationTotal ? (
+                              <div className="explore-legend-row">
+                                <i className="network-legend-line is-curated" />
+                                <span>人工知识条目</span>
+                                <em>{graph.meta.curatedRelationTotal}</em>
+                              </div>
+                            ) : null}
+                            {graph.meta.exampleRelationTotal ? (
+                              <div className="explore-legend-row">
+                                <i className="network-legend-line is-example" />
+                                <span>平台教学示例</span>
+                                <em>{graph.meta.exampleRelationTotal}</em>
+                              </div>
+                            ) : null}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="explore-legend">
+                          {star.categories.map((category) => (
+                            <div className="explore-legend-row" key={category.id}>
+                              <i style={{ background: category.color }} />
+                              <span>{category.name}</span>
+                              <em>{category.total}</em>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
