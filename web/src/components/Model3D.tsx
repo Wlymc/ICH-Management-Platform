@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ModelAsset } from '../types';
+import { loadModelViewer } from '../utils/loadModelViewer';
 
 function ToolIcon({ name }: { name: 'rotate' | 'plus' | 'minus' | 'reset' | 'fullscreen' }) {
   const common = {
@@ -72,9 +73,28 @@ export function Model3D({
   const [started, setStarted] = useState(autoLoad);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
   const [autoRotate, setAutoRotate] = useState(false);
 
   useEffect(() => {
+    if (!models.length) return undefined;
+    let active = true;
+    void loadModelViewer()
+      .then(() => {
+        if (active) setViewerReady(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setViewerReady(false);
+        setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [models.length]);
+
+  useEffect(() => {
+    if (!viewerReady) return;
     const viewer = viewerRef.current;
     if (!viewer) return;
     const onLoad = () => {
@@ -91,16 +111,16 @@ export function Model3D({
       viewer.removeEventListener('load', onLoad);
       viewer.removeEventListener('error', onError);
     };
-  }, []);
+  }, [viewerReady]);
 
   useEffect(() => {
-    if (!started || !viewerRef.current) return;
+    if (!started || !viewerReady || !viewerRef.current) return;
     setLoaded(false);
     setError(false);
     viewerRef.current.setAttribute('src', selected.url);
     viewerRef.current.setAttribute('loading', 'eager');
     viewerRef.current.alt = `${selected.title}三维模型`;
-  }, [selected, started]);
+  }, [selected, started, viewerReady]);
 
   if (!models.length) return null;
 

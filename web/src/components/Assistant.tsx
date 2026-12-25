@@ -73,11 +73,6 @@ function sourceTypeLabel(type: ChatSource['type']) {
   return '知识';
 }
 
-function sourceExcerpt(value: string) {
-  const content = String(value || '').replace(/\s+/g, ' ').trim();
-  return content.length > 96 ? `${content.slice(0, 96)}…` : content;
-}
-
 function SourceList({ sources }: { sources: ChatSource[] }) {
   if (!sources.length) return null;
   const labels = {
@@ -87,20 +82,15 @@ function SourceList({ sources }: { sources: ChatSource[] }) {
   };
   return (
     <div className="ai-source">
-      <b>回答依据</b>
+      <b>来源</b>
       <ul>
         {sources.slice(0, 4).map((source) => (
           <li key={`${source.type}-${source.id}`}>
-            <div className="ai-source-head">
-              <span className="ai-source-tag">{sourceTypeLabel(source.type)}</span>
-              <span className={`ai-source-verification is-${source.verification}`}>
-                {labels[source.verification]}
-              </span>
-              <a href={source.href || undefined}>{source.title}</a>
-            </div>
-            {source.snippet ? (
-              <p className="ai-source-excerpt">{sourceExcerpt(source.snippet)}</p>
-            ) : null}
+            <span className="ai-source-tag">{sourceTypeLabel(source.type)}</span>
+            <span className={`ai-source-verification is-${source.verification}`}>
+              {labels[source.verification]}
+            </span>
+            <a href={source.href || undefined}>{source.title}</a>
           </li>
         ))}
       </ul>
@@ -139,6 +129,8 @@ function AssistantConversation({ compact = false }: { compact?: boolean }) {
   const [input, setInput] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [stage, setStage] = useState('');
+  const [streamingText, setStreamingText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<RecognitionLike | null>(null);
@@ -157,7 +149,7 @@ function AssistantConversation({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => {
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight, behavior: 'smooth' });
-  }, [messages, pending]);
+  }, [messages, pending, stage, streamingText]);
 
   const send = async (question: string) => {
     const text = question.trim();
@@ -165,18 +157,30 @@ function AssistantConversation({ compact = false }: { compact?: boolean }) {
     setError('');
     setInput('');
     setPending(true);
+    setStage('正在准备回答…');
+    setStreamingText('');
     const previous = messages.filter((message) => message.role !== 'assistant' || message.sources);
     const history = previous
       .filter((message) => message.content)
       .slice(-6)
       .map(({ role, content }) => ({ role, content }));
     setMessages((current) => [...current, { role: 'user', content: text }]);
+    let partial = '';
     try {
-      const response = await publicApi.chat({
+      const body = {
         message: text,
         sessionId: conversationId(),
         history,
         context,
+      };
+      const response = await publicApi.chatStream(body, {
+        onStage: (next) => {
+          if (next.label) setStage(next.label);
+        },
+        onDelta: (chunk) => {
+          partial += chunk;
+          setStreamingText(partial);
+        },
       });
       const assistant: ChatMessage = {
         role: 'assistant',
@@ -189,8 +193,24 @@ function AssistantConversation({ compact = false }: { compact?: boolean }) {
         saveHistory(next);
         return next;
       });
+      setStreamingText('');
+      setStage('');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '小遗暂时无法回答。');
+      if (partial.trim()) {
+        const assistant: ChatMessage = {
+          role: 'assistant',
+          content: partial.trim(),
+        };
+        setMessages((current) => {
+          const next = [...current, assistant].slice(-8);
+          saveHistory(next);
+          return next;
+        });
+      } else {
+        setError(caught instanceof Error ? caught.message : '小遗暂时无法回答。');
+      }
+      setStreamingText('');
+      setStage('');
     } finally {
       setPending(false);
       inputRef.current?.focus();
@@ -232,6 +252,8 @@ function AssistantConversation({ compact = false }: { compact?: boolean }) {
     saveHistory([]);
     conversationId(true);
     setError('');
+    setStage('');
+    setStreamingText('');
     setMessages([
       {
         role: 'assistant',
@@ -277,7 +299,8 @@ function AssistantConversation({ compact = false }: { compact?: boolean }) {
         ))}
         {pending ? (
           <div className="ai-msg is-bot">
-            <span className="ai-typing">小遗正在检索站内档案…</span>
+            {streamingText ? <div>{streamingText}</div> : null}
+            <span className="ai-typing">{stage || '小遗正在处理你的问题…'}</span>
           </div>
         ) : null}
         {error ? (

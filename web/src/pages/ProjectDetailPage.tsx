@@ -61,9 +61,18 @@ export default function ProjectDetailPage() {
             <span className="chip chip-solid">{project.categoryName}</span>
             <span className="chip chip-solid">{project.levelName}</span>
             {project.batch ? <span className="chip chip-solid">{project.batch}</span> : null}
+            <span
+              className={`chip ${
+                project.contentStatus?.code === 'complete' ? 'chip-gold' : 'chip-plain'
+              }`}
+            >
+              {project.contentStatus?.label || '基础名录信息'}
+            </span>
           </div>
           <h1 className="detail-title">{project.name}</h1>
-          <p className="detail-lead">{project.summary || '档案简介正在完善中。'}</p>
+          <p className="detail-lead">
+            {project.summary || '基础名录信息：该项目核心内容尚未完成核验补齐。'}
+          </p>
         </div>
       </section>
 
@@ -88,17 +97,23 @@ export default function ProjectDetailPage() {
                 </div>
               ))}
           </dl>
-          {project.contentSource ? (
-            <p className="content-source">内容来源：{project.contentSource}</p>
-          ) : null}
-          {project.archiveLevel === 'basic' ? (
-            <div className="archive-banner" role="note">
-              <strong>基础名录档案</strong>
-              <span>
-                本项目目前收录官方名录的基础字段，历史渊源、技艺特征等长文资料仍在持续补充。
-              </span>
-            </div>
-          ) : null}
+          <p className={`content-status-note is-${project.contentStatus?.code || 'baseline'}`}>
+            {project.contentStatus?.notice || '当前展示为基础名录信息，内容仍待核验补齐。'}
+          </p>
+          <p className="content-source">
+            内容来源：{project.contentSource || '站内公开档案'}
+            {project.sourceUrl ? (
+              <>
+                {' · '}
+                <a href={project.sourceUrl} target="_blank" rel="noreferrer">
+                  查看原始来源 ↗
+                </a>
+              </>
+            ) : (
+              ' · 来源链接待补齐'
+            )}
+            {project.contentVerifiedAt ? ` · 核验日期 ${project.contentVerifiedAt}` : ''}
+          </p>
           {project.history ? (
             <section className="block">
               <h2 className="section-title">历史渊源</h2>

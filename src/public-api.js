@@ -7,6 +7,11 @@ import { buildKnowledgeGraphData } from './knowledge-graph.js';
 import { buildStarMapData } from './star-map.js';
 import { MODELS, modelsForProject, modelAssetUrl } from './model-assets.js';
 import { normalizeExploreScope } from './explore-scope.js';
+import {
+  applyProjectEnrichment,
+  assessProjectContent,
+  editorialPriority,
+} from './content-enrichment.js';
 
 const PROJECT_SELECT = `SELECT t.*, c.name AS category_name, c.code AS category_code,
     c.summary AS category_summary, l.name AS level_name, r.name AS region_name,
@@ -62,13 +67,7 @@ function decorateRegion(row) {
 }
 
 function projectDto(row) {
-  const item = decorateRegion(row);
-  const completeText =
-    String(item.summary || '').trim().length >= 30 &&
-    String(item.history || '').trim().length >= 30 &&
-    String(item.feature || '').trim().length >= 30;
-  const archiveLevel = completeText ? 'complete' : 'basic';
-  const archiveLabel = completeText ? '完整文字档案' : '基础名录档案';
+  const item = decorateRegion(applyProjectEnrichment(row));
   const projects = modelsForProject(item.id).map((model) => ({
     id: model.id,
     title: model.title,
@@ -81,7 +80,7 @@ function projectDto(row) {
     featured: Boolean(model.featured),
     url: modelAssetUrl(model),
   }));
-  return {
+  const project = {
     id: Number(item.id),
     code: item.code || '',
     name: item.name || '',
@@ -106,12 +105,16 @@ function projectDto(row) {
     contentSource: item.content_source || '',
     sourceCode: item.source_code || '',
     sourceUrl: item.source_url || '',
-    archiveLevel,
-    archiveLabel,
     featured: Boolean(item.featured),
     coverUrl: publicFileUrl(item.cover_path),
     videoUrl: item.video_url || '',
     models: projects,
+    contentVerified: Boolean(item.content_verified),
+    contentVerifiedAt: item.content_verified_at || '',
+  };
+  return {
+    ...project,
+    contentStatus: assessProjectContent(project),
   };
 }
 
@@ -271,10 +274,17 @@ export function getPublicProject(id) {
   const relatedProjects = all(
     `${PROJECT_SELECT}
      WHERE t.status = 'published' AND t.category_id = ? AND t.id <> ?
-     ORDER BY CASE WHEN t.region_id = ? THEN 0 ELSE 1 END, t.featured DESC, t.id
-     LIMIT 3`,
+     ORDER BY CASE WHEN t.region_id = ? THEN 0 ELSE 1 END, t.featured DESC, t.id`,
     [row.category_id, id, row.region_id || 0],
-  ).map(projectDto);
+  )
+    .map(projectDto)
+    .filter((project) => project.contentStatus.code === 'complete')
+    .sort(
+      (a, b) =>
+        Number(b.models.length > 0) - Number(a.models.length > 0) ||
+        a.id - b.id,
+    )
+    .slice(0, 3);
   const organization = row.organization_id
     ? get(`${ORGANIZATION_SELECT} WHERE t.id = ? AND t.status = 'published'`, [
         row.organization_id,
@@ -476,9 +486,17 @@ export function publicHomeData() {
      FROM heritage_category c ORDER BY c.sort_order, c.id`,
   ).map((row) => ({ ...row, id: Number(row.id), total: Number(row.total) }));
   const featuredProjects = all(
-    `${PROJECT_SELECT} WHERE t.status='published' AND t.featured=1
-     ORDER BY t.updated_at DESC LIMIT 6`,
-  ).map(projectDto);
+    `${PROJECT_SELECT} WHERE t.status='published' ORDER BY t.id`,
+  )
+    .map(projectDto)
+    .filter((project) => project.contentStatus.code === 'complete')
+    .sort(
+      (a, b) =>
+        editorialPriority(a.id) - editorialPriority(b.id) ||
+        Number(b.models.length > 0) - Number(a.models.length > 0) ||
+        a.id - b.id,
+    )
+    .slice(0, 6);
   const featuredInheritors = all(
     `${INHERITOR_SELECT} WHERE t.status='published' AND t.featured=1
      ORDER BY t.updated_at DESC LIMIT 4`,

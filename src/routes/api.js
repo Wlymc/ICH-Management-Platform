@@ -18,8 +18,8 @@ import {
 } from '../resources.js';
 import {
   addAttachment,
-  bulkAction,
   completenessReport,
+  bulkAction,
   createRow,
   dashboardStats,
   deleteAttachment,
@@ -125,6 +125,12 @@ const HEADER_OVERRIDES = {
   video_url: '视频链接',
   featured: '精选',
 };
+
+function writeSse(res, event, payload) {
+  if (res.writableEnded || res.destroyed) return false;
+  res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+  return true;
+}
 
 const TEMPLATE_FIELDS = {
   project: ['code', 'name', 'category_id', 'level_id', 'batch', 'published_year', 'region_id', 'protection_unit', 'summary', 'keywords', 'history', 'feature', 'lineage', 'video_url', 'featured'],
@@ -277,7 +283,6 @@ async function handleImport(req, res, user, resourceKey) {
   }
   writeAudit(user, 'import', resource.key, null, `导入 ${resource.label}`, `成功 ${result.imported} 条，失败 ${result.failed.length} 条`, ip);
   invalidateDicts();
-  if (result.imported > 0) rebuildSearchIndex();
   return result;
 }
 
@@ -402,7 +407,15 @@ export async function handleApi(req, res, url, user) {
   /* ---------------- 游客 AI（无需登录，按 IP 限流） ---------------- */
 
   if (pathname.startsWith('/api/public/')) {
-    if (!['/api/public/ai/chat', '/api/public/ai/query', '/api/public/ai/narrate'].includes(pathname) && method !== 'GET') {
+    if (
+      ![
+        '/api/public/ai/chat',
+        '/api/public/ai/chat/stream',
+        '/api/public/ai/query',
+        '/api/public/ai/narrate',
+      ].includes(pathname) &&
+      method !== 'GET'
+    ) {
       fail(res, 405, '方法不允许');
       return true;
     }
@@ -459,6 +472,99 @@ export async function handleApi(req, res, url, user) {
       ok(res, publicExploreData(query.scope));
       return true;
     }
+  }
+
+  if (pathname === '/api/public/ai/chat/stream') {
+    if (method !== 'POST') {
+      fail(res, 405, '方法不允许');
+      return true;
+    }
+    const body = await readJson(req);
+    const message = text(body.message || body.query, 200);
+    if (!message) {
+      fail(res, 400, '请输入问题或指令（不超过 200 字）');
+      return true;
+    }
+    const { isQueryIntent } = detectIntent(message);
+    const kind = isQueryIntent ? 'query' : 'ask';
+    if (Math.random() < 0.05) pruneRateLimit();
+    const limit = checkRateLimit(clientIp(req), kind);
+    if (!limit.allowed) {
+      const seconds = Math.ceil(limit.retryAfterMs / 1000);
+      fail(
+        res,
+        429,
+        `${limit.reason}，请 ${seconds >= 60 ? `${Math.ceil(seconds / 60)} 分钟` : `${seconds} 秒`}后再试`,
+        { retryAfterMs: limit.retryAfterMs },
+      );
+      return true;
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders?.();
+
+    let streamedReply = '';
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded && !res.destroyed) res.write(': keepalive\n\n');
+    }, 10_000);
+    heartbeat.unref?.();
+
+    try {
+      writeSse(res, 'stage', { key: 'accepted', label: '已收到问题' });
+      const result = await runCopilot(message, {
+        audience: 'public',
+        maxTokens: 400,
+        history: body.history,
+        context: body.context,
+        sessionId: text(body.sessionId, 80),
+        onStage: (stage) => writeSse(res, 'stage', stage),
+        onDelta: (delta) => {
+          const textValue = String(delta || '');
+          if (!textValue) return;
+          streamedReply += textValue;
+          writeSse(res, 'delta', { text: textValue });
+        },
+      });
+      if (!streamedReply && result.reply) {
+        streamedReply = String(result.reply);
+        writeSse(res, 'delta', { text: streamedReply });
+      }
+      writeSse(res, 'sources', {
+        links: result.links || [],
+        sources: result.sources || [],
+      });
+      writeSse(res, 'done', {
+        ok: true,
+        kind: result.kind,
+        degraded: Boolean(result.degraded),
+        reason: result.degraded ? 'AI 能力暂时不可用，已切换为站内检索' : '',
+        remaining: limit.remaining,
+        reply: streamedReply || result.reply || '',
+      });
+    } catch (error) {
+      const messageText =
+        error?.statusCode && error.statusCode < 500
+          ? error.message
+          : '小遗暂时无法回答，请稍后重试。';
+      if (!streamedReply) writeSse(res, 'error', { message: messageText });
+      writeSse(res, 'done', {
+        ok: false,
+        kind: 'answer',
+        degraded: true,
+        error: messageText,
+        remaining: limit.remaining,
+        reply: streamedReply,
+      });
+    } finally {
+      clearInterval(heartbeat);
+      if (!res.writableEnded) res.end();
+    }
+    return true;
   }
 
   if (pathname === '/api/public/ai/narrate') {

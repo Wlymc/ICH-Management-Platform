@@ -80,7 +80,7 @@ export function workbenchView({ user, data }) {
     <div class="head-actions">
       <a class="btn btn-primary" href="/admin/projects/new">＋ 新建项目</a>
       <a class="btn btn-ghost" href="/admin/inheritors/new">＋ 新建传承人</a>
-      ${isAdmin ? '<a class="btn btn-ghost" href="/admin/completeness">档案完整度中心 →</a><a class="btn btn-ghost" href="/admin/dashboard" target="_blank" rel="noopener">全屏数据大屏 ↗</a>' : ''}
+      ${isAdmin ? '<a class="btn btn-ghost" href="/admin/dashboard" target="_blank" rel="noopener">全屏数据大屏 ↗</a>' : ''}
     </div>
   </div>
 

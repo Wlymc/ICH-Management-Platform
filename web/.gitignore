@@ -4,3 +4,8 @@ test-results/
 playwright-report/
 coverage/
 *.tsbuildinfo
+
+# Local environment files
+.env
+.env.*
+!.env.example

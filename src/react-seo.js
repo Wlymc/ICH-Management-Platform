@@ -36,7 +36,7 @@ function routeMeta(pathname, origin) {
     description = '集中浏览非遗项目中的可交互三维模型，按项目与门类筛选并查看器物细节。';
   } else if (normalized === '/organizations') {
     title = '探访线索';
-    description = '按地区查看国家级非遗分布、传承人线索与已核实探访机构，规划实地探访路线。';
+    description = '按地区查看国家级非遗分布、传承人线索与已核实保护单位，规划实地探访路线。';
   } else {
     const projectMatch = normalized.match(/^\/projects\/(\d+)$/);
     const inheritorMatch = normalized.match(/^\/inheritors\/(\d+)$/);
@@ -76,15 +76,15 @@ function routeMeta(pathname, origin) {
     } else if (organizationMatch) {
       const detail = getPublicOrganization(Number(organizationMatch[1]));
       if (detail) {
-        title = `${detail.organization.name} · 探访机构`;
+        title = `${detail.organization.name} · 非遗传承基地`;
         description = `${detail.organization.name}：${
           clean(detail.organization.intro || detail.organization.experience) ||
           '查看开放信息、体验项目与关联非遗项目。'
         }`;
         type = 'article';
       } else {
-        title = '探访机构详情';
-        description = '查看非遗探访机构的开放信息、体验内容与关联非遗项目。';
+        title = '传承基地详情';
+        description = '查看非遗传承基地的开放信息、体验项目与关联非遗项目。';
         type = 'article';
       }
     }

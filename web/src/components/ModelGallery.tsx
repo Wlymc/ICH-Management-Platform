@@ -51,7 +51,7 @@ export function ModelProjectCatalog({
           <span className="model-catalog-card-body">
             <strong>{model.title}</strong>
             <small>
-              {project.name} · {project.categoryName || '非遗项目'}
+              {project.name} · {project.contentStatus?.label || '基础名录信息'}
             </small>
           </span>
           <span className="model-catalog-badge" aria-hidden="true">
@@ -97,6 +97,10 @@ export function ModelProjectViewer({
         <span className="model-museum-eyebrow">OBJECT FILE · 器物档案</span>
         <h2>{selectedModel.title}</h2>
         <p className="model-museum-project">{project.name}</p>
+        <p className="model-museum-disclaimer">
+          {project.contentStatus?.label || '基础名录信息'}：
+          {project.contentStatus?.notice || '当前内容仍待核验补齐。'}
+        </p>
 
         <dl className="model-museum-facts">
           <div>

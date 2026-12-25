@@ -20,6 +20,13 @@ export interface ModelAsset {
   url: string;
 }
 
+export interface ProjectContentStatus {
+  code: 'complete' | 'baseline';
+  label: string;
+  missingFields: string[];
+  notice: string;
+}
+
 export interface ProjectSummary {
   id: number;
   code: string;
@@ -45,12 +52,13 @@ export interface ProjectSummary {
   contentSource: string;
   sourceCode: string;
   sourceUrl: string;
-  archiveLevel: 'complete' | 'basic';
-  archiveLabel: string;
   featured: boolean;
   coverUrl: string;
   videoUrl: string;
   models: ModelAsset[];
+  contentVerified: boolean;
+  contentVerifiedAt: string;
+  contentStatus: ProjectContentStatus;
 }
 
 export interface Attachment {

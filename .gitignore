@@ -4,6 +4,8 @@
 /uploads/
 /exports/
 /tmp/
+/_backups/
+/outputs/
 /.env
 /.env.*
 !/.env.example

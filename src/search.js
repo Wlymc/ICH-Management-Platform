@@ -18,24 +18,6 @@ function likeTerm(query) {
   return `%${String(query).replace(/[%_]/g, '')}%`;
 }
 
-/** 项目索引与证据摘录统一使用同一份事实拼装，避免结构化字段只进索引、不进回答上下文。 */
-function projectIndexBody(row) {
-  return [
-    row.category_name && `类别：${row.category_name}`,
-    row.level_name && `级别：${row.level_name}`,
-    row.batch && `批次：${row.batch}`,
-    row.published_year && `公布年份：${row.published_year}`,
-    row.region_text && `申报地区：${row.region_text}`,
-    row.keywords,
-    row.summary,
-    row.history,
-    row.feature,
-    row.lineage,
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
 /** 重建全文索引：项目长文 + 传承人经历 + 知识条目 */
 export function rebuildSearchIndex() {
   db.exec('DELETE FROM search_index');
@@ -43,16 +25,13 @@ export function rebuildSearchIndex() {
   let count = 0;
 
   for (const row of all(
-    `SELECT p.id, p.name, p.summary, p.history, p.feature, p.lineage, p.keywords,
-            p.region_text, p.batch, p.published_year,
-            c.name AS category_name, l.name AS level_name
-     FROM project p
-     LEFT JOIN heritage_category c ON c.id = p.category_id
-     LEFT JOIN heritage_level l ON l.id = p.level_id
-     WHERE p.status = 'published'`,
+    `SELECT id, name, summary, history, feature, lineage, keywords, region_text
+     FROM project WHERE status = 'published'`,
   )) {
-    // 结构化字段同样是权威事实，必须进入索引，否则 AI 只能看到长文而“看不见”类别、级别与地区。
-    insert.run('project', Number(row.id), row.name, projectIndexBody(row));
+    const body = [row.keywords, row.region_text, row.summary, row.history, row.feature, row.lineage]
+      .filter(Boolean)
+      .join(' ');
+    insert.run('project', Number(row.id), row.name, body);
     count += 1;
   }
   for (const row of all(
@@ -127,24 +106,18 @@ export function searchAll(query, { limit = 8, types = ['project', 'inheritor', '
     const term = likeTerm(keyword);
     if (types.includes('project')) {
       for (const row of all(
-        `SELECT p.id, p.name, p.summary, p.history, p.feature, p.lineage, p.keywords,
-                p.region_text, p.batch, p.published_year,
-                c.name AS category_name, l.name AS level_name
-         FROM project p
-         LEFT JOIN heritage_category c ON c.id = p.category_id
-         LEFT JOIN heritage_level l ON l.id = p.level_id
-         WHERE p.status = 'published'
-           AND (p.name LIKE ? OR p.keywords LIKE ? OR p.summary LIKE ? OR p.history LIKE ?
-             OR p.feature LIKE ? OR p.lineage LIKE ? OR p.region_text LIKE ?
-             OR p.batch LIKE ? OR c.name LIKE ? OR l.name LIKE ?)
+        `SELECT id, name, summary, history, feature, lineage
+         FROM project
+         WHERE status = 'published'
+           AND (name LIKE ? OR keywords LIKE ? OR summary LIKE ? OR history LIKE ? OR feature LIKE ? OR lineage LIKE ?)
          LIMIT ?`,
-        [term, term, term, term, term, term, term, term, term, term, limit],
+        [term, term, term, term, term, term, limit],
       )) {
         push({
           type: 'project',
           id: Number(row.id),
           title: row.name,
-          snippet: snippet(projectIndexBody(row), keyword),
+          snippet: snippet(row.summary || row.history || row.feature, keyword),
           score: 0,
           matchedBy: 'like',
         });

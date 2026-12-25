@@ -10,18 +10,8 @@ import {
 } from './resources.js';
 import { dicts, invalidateDicts, resolveRef, resolveRegion } from './dict.js';
 import { clamp, nowIso, paginate, text, longText, toInt } from './util.js';
-import { rebuildSearchIndex } from './search.js';
 
 export const SORTABLE = ['updated_at', 'created_at', 'name', 'code', 'published_year', 'certified_year'];
-
-/** 档案变更后同步刷新全文索引；数据量较小时全量重建可避免索引与审核状态不一致。 */
-function refreshSearchIndex() {
-  try {
-    rebuildSearchIndex();
-  } catch (error) {
-    console.error('[search] 索引刷新失败', error);
-  }
-}
 
 export function canEdit(user, row) {
   if (!user) return false;
@@ -226,7 +216,6 @@ export function createRow(resource, payload, user, ip = '') {
     return newId;
   });
   writeAudit(user, 'create', resource.key, id, data[resource.titleField], '新建记录', ip);
-  refreshSearchIndex();
   return id;
 }
 
@@ -262,7 +251,6 @@ export function updateRow(resource, id, payload, user, ip = '') {
     }
   });
   writeAudit(user, 'update', resource.key, id, merged[resource.titleField], '更新记录', ip);
-  refreshSearchIndex();
   return id;
 }
 
@@ -277,7 +265,6 @@ export function deleteRow(resource, id, user, ip = '') {
     run(`DELETE FROM ${resource.table} WHERE id = ?`, [id]);
   });
   writeAudit(user, 'delete', resource.key, id, row[resource.titleField], '删除记录及其多媒体档案', ip);
-  refreshSearchIndex();
 }
 
 export function bulkAction(resource, ids, action, user, ip = '') {
@@ -346,7 +333,6 @@ export function reviewRow(resource, id, action, note, user, ip = '') {
     approving ? '审核通过并发布' : `退回：${text(note, 120)}`,
     ip,
   );
-  refreshSearchIndex();
 }
 
 export function pendingCount(resource) {

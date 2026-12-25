@@ -41,7 +41,10 @@ export default function ProjectsPage() {
   const categoryId = params.get('category_id') || '';
   const has3d = params.get('has_3d') || '';
   const quickCategories = optionsQuery.data?.categories.slice(0, 6) || [];
-  const featured3d = modelsQuery.data?.projects.slice(0, 6) || [];
+  const featured3d =
+    modelsQuery.data?.projects
+      .filter((project) => project.contentStatus?.code === 'complete')
+      .slice(0, 6) || [];
 
   return (
     <>

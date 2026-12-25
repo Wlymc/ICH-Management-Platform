@@ -1,0 +1,94 @@
+{
+  "version": "1.0",
+  "snapshot": "2026-12-24",
+  "description": "遗脉非遗数字展馆项目检索真值集",
+  "cases": [
+    { "id": "exact-01", "category": "精确名称", "query": "江南水乡起源传说", "expected_ids": [1] },
+    { "id": "exact-02", "category": "精确名称", "query": "古琴艺术", "expected_ids": [7] },
+    { "id": "exact-03", "category": "精确名称", "query": "民间吹打乐", "expected_ids": [8] },
+    { "id": "exact-04", "category": "精确名称", "query": "龙舞", "expected_ids": [13] },
+    { "id": "exact-05", "category": "精确名称", "query": "杖头木偶戏", "expected_ids": [20] },
+    { "id": "exact-06", "category": "精确名称", "query": "评话", "expected_ids": [25] },
+    { "id": "exact-07", "category": "精确名称", "query": "木版年画印制技艺", "expected_ids": [37] },
+    { "id": "exact-08", "category": "精确名称", "query": "蓝印花布印染技艺", "expected_ids": [43] },
+    { "id": "exact-09", "category": "精确名称", "query": "手工造纸技艺", "expected_ids": [44] },
+    { "id": "exact-10", "category": "精确名称", "query": "传统中药炮制技艺", "expected_ids": [49] },
+    { "id": "exact-11", "category": "精确名称", "query": "宗族祭祖礼仪", "expected_ids": [56] },
+    { "id": "exact-12", "category": "精确名称", "query": "蒙古族长调民歌", "expected_ids": [109] },
+    { "id": "exact-13", "category": "精确名称", "query": "京剧", "expected_ids": [128] },
+    { "id": "exact-14", "category": "精确名称", "query": "川剧", "expected_ids": [132] },
+    { "id": "exact-15", "category": "精确名称", "query": "苏绣", "expected_ids": [158] },
+    { "id": "exact-16", "category": "精确名称", "query": "龙泉青瓷烧制技艺", "expected_ids": [173] },
+
+    { "id": "alias-01", "category": "别名与部分词", "query": "青瓷", "expected_ids": [173] },
+    { "id": "alias-02", "category": "别名与部分词", "query": "苏绣材料", "expected_ids": [158] },
+    { "id": "alias-03", "category": "别名与部分词", "query": "木偶戏", "expected_ids": [20] },
+    { "id": "alias-04", "category": "别名与部分词", "query": "年画印制", "expected_ids": [37] },
+    { "id": "alias-05", "category": "别名与部分词", "query": "造纸技艺", "expected_ids": [44] },
+    { "id": "alias-06", "category": "别名与部分词", "query": "中药炮制", "expected_ids": [49] },
+    { "id": "alias-07", "category": "别名与部分词", "query": "蒙古长调", "expected_ids": [109] },
+    { "id": "alias-08", "category": "别名与部分词", "query": "古琴", "expected_ids": [7] },
+    { "id": "alias-09", "category": "别名与部分词", "query": "蓝印花布", "expected_ids": [43] },
+    { "id": "alias-10", "category": "别名与部分词", "query": "惠山泥塑", "expected_ids": [40] },
+    { "id": "alias-11", "category": "别名与部分词", "query": "留青竹刻", "expected_ids": [42] },
+    { "id": "alias-12", "category": "别名与部分词", "query": "龙舟", "expected_ids": [35] },
+    { "id": "alias-13", "category": "别名与部分词", "query": "武术套路", "expected_ids": [36] },
+    { "id": "alias-14", "category": "别名与部分词", "query": "民间剪纸", "expected_ids": [38] },
+    { "id": "alias-15", "category": "别名与部分词", "query": "传统刺绣", "expected_ids": [39] },
+
+    { "id": "attr-01", "category": "属性问题", "query": "苏绣用了哪些材料？", "expected_ids": [158] },
+    { "id": "attr-02", "category": "属性问题", "query": "龙泉青瓷烧制技艺是什么？", "expected_ids": [173] },
+    { "id": "attr-03", "category": "属性问题", "query": "京剧属于什么类别？", "expected_ids": [128] },
+    { "id": "attr-04", "category": "属性问题", "query": "川剧有什么特点？", "expected_ids": [132] },
+    { "id": "attr-05", "category": "属性问题", "query": "蒙古族长调民歌来自哪里？", "expected_ids": [109] },
+    { "id": "attr-06", "category": "属性问题", "query": "古琴艺术属于哪类非遗？", "expected_ids": [7] },
+    { "id": "attr-07", "category": "属性问题", "query": "蓝印花布怎么制作？", "expected_ids": [43] },
+    { "id": "attr-08", "category": "属性问题", "query": "惠山泥塑是什么？", "expected_ids": [40] },
+    { "id": "attr-09", "category": "属性问题", "query": "龙舞属于哪个类别？", "expected_ids": [13] },
+    { "id": "attr-10", "category": "属性问题", "query": "传统中药炮制技艺是什么？", "expected_ids": [49] },
+
+    {
+      "id": "filter-01",
+      "category": "结构化筛选",
+      "query": "江苏有哪些传统美术项目？",
+      "expected_filter": { "category_name": "传统美术", "province_name": "江苏省" }
+    },
+    {
+      "id": "filter-02",
+      "category": "结构化筛选",
+      "query": "江苏有哪些传统技艺项目？",
+      "expected_filter": { "category_name": "传统技艺", "province_name": "江苏省" }
+    },
+    {
+      "id": "filter-03",
+      "category": "结构化筛选",
+      "query": "传统音乐项目",
+      "expected_filter": { "category_name": "传统音乐" }
+    },
+    {
+      "id": "filter-04",
+      "category": "结构化筛选",
+      "query": "曲艺项目",
+      "expected_filter": { "category_name": "曲艺" }
+    },
+    {
+      "id": "filter-05",
+      "category": "结构化筛选",
+      "query": "民俗项目",
+      "expected_filter": { "category_name": "民俗" }
+    },
+    {
+      "id": "filter-06",
+      "category": "结构化筛选",
+      "query": "传统医药项目",
+      "expected_filter": { "category_name": "传统医药" }
+    },
+
+    { "id": "none-01", "category": "无答案", "query": "今天股票涨了多少？", "expected_ids": [] },
+    { "id": "none-02", "category": "无答案", "query": "明天会下雨吗？", "expected_ids": [] },
+    { "id": "none-03", "category": "无答案", "query": "如何修理汽车发动机？", "expected_ids": [] },
+    { "id": "none-04", "category": "无答案", "query": "量子计算机怎么买？", "expected_ids": [] },
+    { "id": "none-05", "category": "无答案", "query": "世界杯冠军是谁？", "expected_ids": [] },
+    { "id": "none-06", "category": "无答案", "query": "推荐一款智能手机", "expected_ids": [] }
+  ]
+}

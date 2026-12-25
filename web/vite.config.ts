@@ -7,7 +7,7 @@ export default defineConfig({
   build: {
     outDir: '../public/app',
     emptyOutDir: true,
-    sourcemap: true,
+    sourcemap: false,
     target: 'es2022',
   },
   server: {
